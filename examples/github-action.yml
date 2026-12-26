@@ -1,0 +1,10 @@
+name: Tool-call gate
+on: [push]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: 9bzero/should-this-tool-call-run@v0.1.0
+        with:
+          file: examples/blocked.json

@@ -1,0 +1,15 @@
+{
+  "allowedHosts": [
+    "example.com",
+    "api.github.com"
+  ],
+  "maxAmount": 100,
+  "requireApprovalFor": [
+    "payment",
+    "email"
+  ],
+  "blockTools": [],
+  "reviewTools": [
+    "shell"
+  ]
+}
