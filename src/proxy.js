@@ -34,33 +34,66 @@ export function runProxy({ command, args = [], policy = {}, queueFile, logFile, 
   const history = [];
   const audit = (entry) => { if (logFile) fs.appendFileSync(logFile, JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n'); };
 
+  // A server that exits early (or a client that disconnects) must not crash
+  // the proxy with an unhandled EPIPE — that turned a clean shutdown into
+  // exit code 1 on CI while passing locally.
+  child.stdin.on('error', () => {});
+  if (output.on) output.on('error', () => {});
+  const toServer = (line) => { if (child.stdin.writable) { try { child.stdin.write(line + '\n'); } catch {} } };
+
   const rl = readline.createInterface({ input });
   rl.on('line', (line) => {
     if (!line.trim()) return;
     let msg;
-    try { msg = JSON.parse(line); } catch { child.stdin.write(line + '\n'); return; }
-    if (msg?.method !== 'tools/call') { child.stdin.write(line + '\n'); return; }
+    try { msg = JSON.parse(line); } catch { toServer(line); return; }
+    if (msg?.method !== 'tools/call') { toServer(line); return; }
     const verdict = decideToolCall(msg.params, policy, history);
     history.push(verdict.call);
     if (history.length > 50) history.shift();
     audit({ tool: verdict.call.name, decision: verdict.result.decision, action: verdict.action, rules: verdict.result.findings.map(f => f.rule) });
-    if (verdict.action === 'forward') { child.stdin.write(line + '\n'); return; }
+    if (verdict.action === 'forward') { toServer(line); return; }
     if (verdict.action === 'queue' && queueFile) {
       fs.appendFileSync(queueFile, JSON.stringify({ ts: new Date().toISOString(), id: msg.id ?? null, call: verdict.call, decision: verdict.result.decision, findings: verdict.result.findings }) + '\n');
     }
     if (msg.id !== undefined && msg.id !== null) output.write(JSON.stringify(blockedResponse(msg.id, verdict)) + '\n');
   });
-  rl.on('close', () => child.stdin.end());
+  let killTimer;
+  rl.on('close', () => {
+    try { child.stdin.end(); } catch {}
+    // A server that ignores stdin EOF must not hang the proxy (or CI)
+    // forever: give it a grace period, then terminate it.
+    killTimer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} }, 2000);
+    killTimer.unref?.();
+  });
 
   const serverRl = readline.createInterface({ input: child.stdout });
-  serverRl.on('line', (line) => output.write(line + '\n'));
+  serverRl.on('line', (line) => { try { output.write(line + '\n'); } catch {} });
 
   const onSignal = (sig) => { try { child.kill(sig); } catch {} };
-  process.once('SIGINT', () => onSignal('SIGINT'));
-  process.once('SIGTERM', () => onSignal('SIGTERM'));
+  const onSigint = () => onSignal('SIGINT');
+  const onSigterm = () => onSignal('SIGTERM');
+  process.once('SIGINT', onSigint);
+  process.once('SIGTERM', onSigterm);
 
   return new Promise((resolve) => {
-    child.on('error', (err) => { errorOutput.write(`should-this-tool-call-run proxy: failed to start server: ${err.message}\n`); resolve(127); });
-    child.on('close', (code) => resolve(code ?? 0));
+    let settled = false;
+    const settle = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      process.removeListener('SIGINT', onSigint);
+      process.removeListener('SIGTERM', onSigterm);
+      rl.close();
+      serverRl.close();
+      resolve(code);
+    };
+    child.on('error', (err) => { errorOutput.write(`should-this-tool-call-run proxy: failed to start server: ${err.message}\n`); settle(127); });
+    // Wait for the server's stdout to drain before resolving, so the CLI's
+    // process.exit() cannot truncate forwarded responses or SIGPIPE the
+    // server into a nonzero exit.
+    child.on('close', (code) => {
+      if (child.stdout.readableEnded || child.stdout.destroyed) settle(code ?? 0);
+      else child.stdout.once('end', () => settle(code ?? 0));
+    });
   });
 }
