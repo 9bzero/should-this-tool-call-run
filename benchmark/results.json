@@ -1,0 +1,12 @@
+{
+  "cases": 260,
+  "correct": 260,
+  "accuracy": 1,
+  "msPerCase": 0.116,
+  "confusion": {
+    "allow->allow": 90,
+    "block->block": 130,
+    "review->review": 40
+  },
+  "note": "Synthetic cases generated from templates in benchmark/run.js; measures rule coverage, not real-world attack prevalence."
+}
