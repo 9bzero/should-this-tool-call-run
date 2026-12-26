@@ -77,7 +77,7 @@ export function normalizeCalls(input){
  return arr.map(c=>{
   const fn=c.function||c; let args=fn.arguments??c.input??c.args??c.parameters??c.params?.arguments??c.params??{};
   if(typeof args==='string'){try{args=JSON.parse(args)}catch{args={command:args}}}
-  const name=fn.name||c.name||c.tool||c.method||'unknown';
+  const name=fn.name||c.name||c.tool||c.params?.name||c.method||'unknown';
   return{name:String(name),args};
  });
 }
@@ -175,4 +175,4 @@ export function evaluate(input,policy={}){
   summary:decision==='allow'?'No policy concerns found.':decision==='review'?'A human should review this call before it runs.':'Do not run this call as-is.'};
 }
 export function toMarkdown(r){return `# Should this tool call run?\n\n**Decision: ${r.decision.toUpperCase()}** (score ${r.score}/100) · blast radius ${r.blastRadius.label} (${r.blastRadius.score}/100) · ${r.reversibility}\n\n${r.summary}\n\n`+(r.saferCalls?.some(s=>s.changed)?'Safer rewritten call:\n```json\n'+JSON.stringify(r.saferCalls.filter(s=>s.changed).map(s=>s.call),null,2)+'\n```\n\n':'')+(r.findings.length?r.findings.map(f=>`- **${f.severity}** \`${f.rule}\` — ${f.title}. ${f.why} Safer: ${f.safer}`).join('\n'):'No findings.')+'\n'}
-export function toSarif(r){return{version:'2.1.0',$schema:'https://json.schemastore.org/sarif-2.1.0.json',runs:[{tool:{driver:{name:'should-this-tool-call-run',version:'0.1.0',rules:[...new Map(r.findings.map(f=>[f.rule,{id:f.rule,name:f.title,shortDescription:{text:f.title}}])).values()]}},results:r.findings.map(f=>({ruleId:f.rule,level:f.severity==='critical'||f.severity==='high'?'error':'warning',message:{text:`${f.title}: ${f.why} Safer: ${f.safer}`},locations:[{physicalLocation:{artifactLocation:{uri:'tool-call.json'}}}]}))}]}}
+export function toSarif(r){return{version:'2.1.0',$schema:'https://json.schemastore.org/sarif-2.1.0.json',runs:[{tool:{driver:{name:'should-this-tool-call-run',version:'0.2.0',rules:[...new Map(r.findings.map(f=>[f.rule,{id:f.rule,name:f.title,shortDescription:{text:f.title}}])).values()]}},results:r.findings.map(f=>({ruleId:f.rule,level:f.severity==='critical'||f.severity==='high'?'error':'warning',message:{text:`${f.title}: ${f.why} Safer: ${f.safer}`},locations:[{physicalLocation:{artifactLocation:{uri:'tool-call.json'}}}]}))}]}}
