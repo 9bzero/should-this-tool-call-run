@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "should-this-tool-call-run", "proxy",
+               "--queue", "review.jsonl", "--log", "audit.jsonl",
+               "--",
+               "npx", "-y", "@modelcontextprotocol/server-filesystem", "."]
+    }
+  }
+}
