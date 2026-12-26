@@ -1,0 +1,11 @@
+name: should-this-tool-call-run
+description: Gate AI tool calls in CI
+inputs:
+  file:
+    description: Tool-call JSON file
+    required: true
+runs:
+  using: composite
+  steps:
+    - run: npx -y should-this-tool-call-run check "${{ inputs.file }}" --fail-on block
+      shell: bash

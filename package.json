@@ -1,0 +1,58 @@
+{
+  "name": "should-this-tool-call-run",
+  "version": "0.1.0",
+  "description": "Should this AI tool call run? Offline policy firewall for JSON tool calls \u2014 destructive commands, secret access, SSRF, exfiltration, approval bypass, Arabic injection. Local-first, zero dependencies.",
+  "author": "s",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./core": "./src/core.js"
+  },
+  "bin": {
+    "should-this-tool-call-run": "src/cli.js"
+  },
+  "files": [
+    "src",
+    "docs",
+    "examples",
+    "benchmark",
+    "action.yml",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test",
+    "benchmark": "node benchmark/run.js",
+    "sync:playground": "cp src/core.js docs/core.js"
+  },
+  "keywords": [
+    "ai-agents",
+    "tool-calling",
+    "mcp",
+    "ai-security",
+    "policy",
+    "firewall",
+    "ssrf",
+    "arabic",
+    "sarif",
+    "local-first"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/9bzero/should-this-tool-call-run.git"
+  },
+  "homepage": "https://9bzero.github.io/should-this-tool-call-run/",
+  "bugs": {
+    "url": "https://github.com/9bzero/should-this-tool-call-run/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false
+}
