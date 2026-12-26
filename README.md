@@ -1,6 +1,6 @@
 # Should this tool call run?
 
-**Your agent wants to run a tool. Should it?** Paste the JSON tool call and get an offline `allow / review / block` verdict with reasons and a safer alternative — before anything executes.
+**Your agent wants to run a tool. Should it?** Get an `allow / review / block` verdict with reasons and a safer alternative — offline in CI, live as an **MCP stdio proxy**, or as a **Claude Code PreToolUse hook**.
 
 ```bash
 npx should-this-tool-call-run check call.json
@@ -13,6 +13,26 @@ Decision: BLOCK (score 100/100)
 ```
 
 Playground (same core, runs in your browser): https://9bzero.github.io/should-this-tool-call-run/
+
+## Live enforcement (new in 0.2.0)
+
+Wrap any stdio MCP server; `tools/call` is evaluated before it reaches
+the server, with recent history so secret-read → send chains are caught
+live. Blocked calls return an `isError` result with reasons; review
+calls go to a JSONL queue and are not executed.
+
+```bash
+npx should-this-tool-call-run proxy --policy policy.json -- npx -y @modelcontextprotocol/server-filesystem .
+```
+
+Or gate Claude Code itself — exit 2 blocks the call and Claude sees why:
+
+```json
+{ "hooks": { "PreToolUse": [ { "matcher": "Bash|Read|Write|Edit|WebFetch",
+  "hooks": [ { "type": "command", "command": "npx -y should-this-tool-call-run hook --review ask" } ] } ] } }
+```
+
+Full setup for MCP clients, Claude Code, and CI: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 ## Why
 
@@ -54,34 +74,34 @@ Exit code is non-zero on `block` (or on `review` with `--fail-on review`), so it
 | Check | Result |
 |---|---|
 | Rules | 60 (`npx should-this-tool-call-run rules`) |
-| Tests | `npm test` |
+| Tests | 26 (`npm test`), incl. live proxy sessions against a fake MCP server |
 | Benchmark | 260 synthetic cases, see `benchmark/results.json` |
 | Dependencies | 0 |
-| Network | none — fully offline |
+| Network | none of its own — the proxy only forwards to your server |
 
 The benchmark is synthetic and template-generated: it proves rule coverage on known patterns, not real-world attack rates. Reproduce it with `npm run benchmark`.
 
 ## How it compares — honestly
 
-Runtime MCP firewalls and proxies (for example mcp-seatbelt, mcp-firewall, and Vanzik-style gateways) sit **in the request path** and enforce live. That is stronger for a running MCP session: nothing reaches the server without passing them, and they can add rate limits, loop breakers, and audit logs. If you run MCP servers today, use one.
+Runtime MCP firewalls and proxies (for example mcp-seatbelt, mcp-firewall, and Vanzik-style gateways) sit **in the request path** and enforce live, with rate limits, loop breakers, and audit logs. Since 0.2.0 this tool can sit there too, as a stdio proxy — but those projects are more mature as pure runtime gateways, and if you need HTTP/SSE transport or redaction today, use one.
 
-This tool is deliberately different — an **offline pre-flight simulator**, not a proxy:
+Where this tool still differs is that the same engine also runs **offline** — CI, code review, playground, approval UI — and explains itself:
 
 | | should-this-tool-call-run | Runtime proxy/firewall |
 |---|---|---|
-| Where it sits | Before execution: CI, code review, playground, approval UI | In the live request path |
+| Where it sits | Offline (CI, review, playground) **and** live (MCP stdio proxy, Claude Code hook) | Live request path only |
 | Input | Any JSON tool call — OpenAI, Anthropic, MCP, or a whole sequence | Live MCP traffic |
 | Sequence analysis | Yes: secret-read → send, encode → send, cumulative payments, repeat loops | Per-call, plus rate/loop limits |
 | Output | Decision + blast-radius score + reversible/irreversible + **safer rewritten call** | Allow / deny / redact |
 | Arabic / BiDi / encoded args | First-class rules | Varies |
 | Proof | Public, breakable benchmark (`benchmark/`) + instant playground | Varies |
-| Enforcement | None — it advises, your runtime decides | Real blocking |
+| Enforcement | Real blocking in proxy/hook mode; advisory in offline mode | Real blocking |
 
-No superiority claim: a simulator cannot stop a call it never sees. The intended stack is simulator in CI and approval flows, proxy + sandbox at runtime.
+No superiority claim: the proxy is stdio-only, the review queue is a file rather than an approval UI, and heuristic rules can be evaded by novel phrasing. The intended stack is this engine in CI and in front of the server, plus a sandbox at runtime.
 
 ## Limits
 
-Static analysis cannot see intent or runtime state. A renamed tool, a novel encoding, or a multi-step chain split across calls can evade individual rules. Treat `allow` as "no known pattern matched", never as proof of safety. Keep human approval for irreversible actions.
+Static analysis cannot see intent or runtime state. The proxy covers stdio MCP servers only; queued review calls are not executed and must be re-issued after approval. A renamed tool, a novel encoding, or a multi-step chain split across calls can evade individual rules. Treat `allow` as "no known pattern matched", never as proof of safety. Keep human approval for irreversible actions.
 
 ## FAQ
 

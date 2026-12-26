@@ -1,7 +1,7 @@
 {
   "name": "should-this-tool-call-run",
-  "version": "0.1.0",
-  "description": "Should this AI tool call run? Offline policy firewall for JSON tool calls \u2014 destructive commands, secret access, SSRF, exfiltration, approval bypass, Arabic injection. Local-first, zero dependencies.",
+  "version": "0.2.0",
+  "description": "Should this AI tool call run? Policy firewall for AI tool calls \u2014 offline check, live MCP stdio proxy, Claude Code hook. Destructive commands, secret access, SSRF, exfiltration, Arabic injection. Local-first, zero dependencies.",
   "author": "s",
   "license": "MIT",
   "type": "module",
