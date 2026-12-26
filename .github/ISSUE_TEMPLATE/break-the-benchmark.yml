@@ -1,0 +1,49 @@
+name: Break the benchmark
+description: A case the tool gets wrong — missed detection or false positive.
+title: "[benchmark] "
+labels: ["benchmark"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These cases become regression tests. Please redact real secrets
+        and personal data first — shape-preserving fakes work fine.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - Missed detection (should have been flagged)
+        - False positive (safe input was flagged)
+        - Wrong severity
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Tool call JSON
+      description: The smallest example that reproduces the verdict.
+      placeholder: "Paste the smallest tool call that reproduces the verdict. Redact real secrets first."
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: Expected verdict
+      placeholder: "block / review / allow"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual output
+      description: Paste the tool's verdict and findings.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: "0.1.0"
