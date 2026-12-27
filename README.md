@@ -117,6 +117,11 @@ Exit code is non-zero on `block` (or on `review` with `--fail-on review`), so it
 
 The synthetic benchmark is template-generated: it proves rule coverage on known patterns, not real-world attack rates. The real-world-shaped set is rephrased from published sources (OWASP LLM Top 10, Invariant Labs MCP research, the MCP security best practices) with benign controls and three named, deliberate misses; rules were adjusted where it exposed gaps, so it measures coverage of those shapes, not independent generalisation. Reproduce both with `npm run benchmark` and `npm run benchmark:realworld`.
 
+The 27-config MCP sample above is part of a same-day field test of all
+three tools on real public artifacts (144 skills, 24 instruction files,
+27 MCP configs), with method and limits:
+[FIELD-TEST.md](https://github.com/9bzero/9bzero/blob/main/FIELD-TEST.md).
+
 ## How it compares — honestly
 
 Runtime MCP firewalls and proxies (for example mcp-seatbelt, mcp-firewall, and Vanzik-style gateways) sit **in the request path** and enforce live, with rate limits, loop breakers, and audit logs. Since 0.2.0 this tool can sit there too, as a stdio proxy — but those projects are more mature as pure runtime gateways, and if you need HTTP/SSE transport or redaction today, use one.
