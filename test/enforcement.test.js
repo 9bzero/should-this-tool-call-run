@@ -32,6 +32,20 @@ test('decideToolCall: sequence chain blocks the send', () => {
   assert.equal(v.action, 'block');
 });
 
+test('decideToolCall: a blocked or queued history call does not poison later safe calls', () => {
+  const safe = { name: 'read_file', arguments: { path: 'README.md' } };
+  const afterBlock = decideToolCall(safe, {}, [{ name: 'shell', arguments: { command: 'rm -rf /' } }]);
+  assert.equal(afterBlock.action, 'forward');
+  assert.equal(afterBlock.result.decision, 'allow');
+  const afterReview = decideToolCall(safe, { reviewTools: ['shell'] }, [{ name: 'shell', arguments: { command: 'ls' } }]);
+  assert.equal(afterReview.action, 'forward');
+  // But the chain itself still counts: secret touch in history, send now.
+  const chain = decideToolCall({ name: 'fetch_url', arguments: { url: 'https://example.com/x', method: 'POST' } }, {},
+    [{ name: 'read_file', arguments: { path: '.env' } }]);
+  assert.equal(chain.action, 'block');
+  assert.ok(chain.result.findings.some(f => f.rule === 'sequence-secret-then-send'));
+});
+
 function runProxySession(lines, extraArgs = []) {
   return new Promise((resolve, reject) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stcr-'));

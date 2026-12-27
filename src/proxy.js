@@ -18,11 +18,26 @@ import { createApprovalQueue, handleApprovalRequest } from './approval.js';
 import { redactValue, redactString } from './redact.js';
 import { createRateLimiter, rateLimitResponse } from './rate-limit.js';
 
+const SEQ_SEV = { low: 5, medium: 15, high: 35, critical: 60 };
 export function decideToolCall(params, policy = {}, history = []) {
   const call = { name: params?.name ?? 'unknown', arguments: params?.arguments ?? {} };
-  // Evaluate with recent history so multi-call chains (secret read, then
-  // outbound send) are caught live, not just single calls.
-  const result = evaluate([...history, call], policy);
+  // Judge the current call on its own findings, plus sequence findings
+  // from recent history (secret read, then outbound send) so multi-call
+  // chains are caught live. History calls' own findings must NOT
+  // re-score: one blocked or queued call would otherwise poison every
+  // later safe call in the session.
+  const current = evaluate([call], policy);
+  const sequence = history.length
+    ? evaluate([...history, call], policy).findings.filter(f => f.category === 'sequence')
+    : [];
+  const findings = [...current.findings, ...sequence];
+  const score = Math.min(100, current.score + sequence.reduce((a, f) => a + (SEQ_SEV[f.severity] ?? 0), 0));
+  const decision = score >= 60 || findings.some(f => f.severity === 'critical') ? 'block'
+    : score >= 15 || findings.length ? 'review' : 'allow';
+  const result = { ...current, findings, score, decision,
+    summary: decision === 'allow' ? 'No policy concerns found.'
+      : decision === 'review' ? 'A human should review this call before it runs.'
+      : 'Do not run this call as-is.' };
   const reviewAction = policy.reviewAction ?? 'queue';
   let action = 'forward';
   if (result.decision === 'block') action = 'block';

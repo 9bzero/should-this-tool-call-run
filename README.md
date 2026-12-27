@@ -138,7 +138,7 @@ Exit code is non-zero on `block` (or on `review` with `--fail-on review`), so it
 | Check | Result |
 |---|---|
 | Rules | 76 tool-call + 20 MCP-config (`npx should-this-tool-call-run rules`) |
-| Tests | 86 (`npm test`), incl. live stdio + streamable-HTTP + legacy HTTP+SSE proxy sessions against fake MCP servers (allow/block, approval approve/deny/timeout, batches, SSE passthrough, endpoint rewriting, upstream errors, server-initiated requests, rate-limit and redaction behaviour), hook exit codes, `init` generation, static MCP-config checks, and distribution-surface consistency |
+| Tests | 87 (`npm test`), incl. live stdio + streamable-HTTP + legacy HTTP+SSE proxy sessions against fake MCP servers (allow/block, approval approve/deny/timeout, batches, SSE passthrough, endpoint rewriting, upstream errors, server-initiated requests, rate-limit and redaction behaviour), hook exit codes, `init` generation, static MCP-config checks, and distribution-surface consistency |
 | MCP config sample | 27 public `mcpServers` examples from server documentation, re-checked statically: 7 allow / 20 review / 0 block; fetch-and-run + unpinned in 20/27, credential-name disclosure in 8/27, local endpoints disclosed (not SSRF-blocked) in 7/27, capability scope on 27/27. Documentation examples are placeholder-clean, so this measures false-positive behaviour and disclosure coverage, not malicious-config detection |
 | Benchmark (synthetic) | 260/260 template cases, see `benchmark/results.json` |
 | Benchmark (real-world-shaped) | 59/62 cases modelled on public sources, 21/21 benign controls allowed, see `benchmark/REALWORLD.md` |
