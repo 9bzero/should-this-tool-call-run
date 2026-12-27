@@ -27,8 +27,8 @@ The container needs no network and no credentials for a scan, and the
 read-only mount means the tool cannot modify what it checks. To publish
 the image later (optional, human step): log in to a registry such as
 GHCR as the repository owner, then
-`docker build -t ghcr.io/9bzero/should-this-tool-call-run:0.4.0 .` and
-`docker push ghcr.io/9bzero/should-this-tool-call-run:0.4.0`.
+`docker build -t ghcr.io/9bzero/should-this-tool-call-run:0.5.0 .` and
+`docker push ghcr.io/9bzero/should-this-tool-call-run:0.5.0`.
 
 ## MCP Registry
 

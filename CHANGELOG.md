@@ -13,6 +13,44 @@
   `SKILL.md` consistent with `package.json` and the real `proxy`
   command.
 
+## 0.5.0
+- HTTP/SSE proxy: new `http-proxy` command sits between an MCP client
+  and a streamable-HTTP MCP server (`--upstream <url>`, binds
+  `127.0.0.1:8787` by default). JSON-RPC POSTs — single or batch — are
+  gated entry by entry with the same allow/block/review policy and
+  per-session sequence history as the stdio proxy; blocked calls never
+  reach the server. Responses stream through untouched, including
+  `text/event-stream` (SSE) with interleaved server notifications, as
+  do the GET server-initiated stream, session DELETE, `mcp-session-id`
+  and other headers, and upstream HTTP errors. An unreachable upstream
+  is a 502 JSON-RPC error per forwarded id; a non-JSON POST body is
+  rejected (400), not forwarded. Limits, stated plainly: streamable
+  HTTP only (the legacy HTTP+SSE two-endpoint transport is not
+  supported), and a batch mixing forwarded + locally blocked entries
+  buffers and merges that one upstream reply instead of streaming it.
+- Real approval UI: review-level calls now wait for a human decision
+  instead of only landing in a JSONL file. The proxy serves a
+  loopback-only approval page (`/__stcr/approvals`) listing pending
+  calls with arguments and findings; approve executes, deny does not,
+  and no answer within `--approval-timeout` seconds (default 120)
+  denies — fail closed. Every approval route requires a per-process
+  random token (printed at startup) and a loopback peer, and deciding
+  requires a custom header a cross-origin page cannot send without a
+  CORS preflight this server never answers. Arguments render via
+  `textContent`, never as HTML. The stdio proxy gets the same page
+  with `--approval-port`; `http-proxy --review queue` keeps the old
+  hold-immediately behaviour. Queue/audit JSONL recording is unchanged.
+- `init mcp-http` generates a client config pointing at the local HTTP
+  proxy plus the exact `http-proxy` command for your upstream. Pins in
+  generated configs/examples bumped to 0.5.0. Library exports
+  `createHttpProxy` and `createApprovalQueue`.
+- Tests: 66 (15 new live HTTP/approval tests against a fake
+  streamable-HTTP MCP server: allow, block, approve, deny, timeout,
+  token/header enforcement, mixed batch merge, SSE passthrough, GET
+  stream + DELETE, upstream 500/unreachable, notifications, non-JSON
+  rejection, sequence chain, stdio approval port). Benchmarks
+  unchanged. Still zero dependencies.
+
 ## 0.4.0
 - Static MCP config audit: new `mcp-config` command reads an
   `mcpServers` (or `servers`) config and evaluates every declared
