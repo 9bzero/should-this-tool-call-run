@@ -1,6 +1,6 @@
 {
   "name": "should-this-tool-call-run",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Should this AI tool call run? Policy firewall for AI tool calls \u2014 offline check, live MCP stdio proxy, Claude Code hook. Destructive commands, secret access, SSRF, exfiltration, Arabic injection. Local-first, zero dependencies.",
   "author": "s",
   "license": "MIT",
@@ -29,7 +29,8 @@
   "scripts": {
     "test": "node --test",
     "benchmark": "node benchmark/run.js",
-    "sync:playground": "cp src/core.js docs/core.js"
+    "sync:playground": "cp src/core.js docs/core.js",
+    "benchmark:realworld": "node benchmark/realworld.js"
   },
   "keywords": [
     "ai-agents",

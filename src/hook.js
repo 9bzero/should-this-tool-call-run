@@ -1,11 +1,22 @@
 // Claude Code PreToolUse hook mode. Reads the hook JSON from stdin:
 //   { "tool_name": "Bash", "tool_input": { "command": "..." }, ... }
 // Exit 2 blocks the call and stderr is shown to Claude as the reason.
-// Exit 0 allows it. Review decisions block by default (fail closed);
+// Exit 0 allows it. (Verified against the Claude Code hooks reference:
+// exit 2 blocks with stderr as the reason; exit 0 + hookSpecificOutput
+// permissionDecision ask/deny/allow is the JSON form.) Review decisions
+// block by default (fail closed);
 // set policy.reviewAction to "allow" or "ask" to change that.
 import { evaluate } from './core.js';
 
-const TOOL_ALIASES = { Bash: 'shell', Read: 'read_file', Write: 'write_file', Edit: 'write_file', WebFetch: 'fetch_url', WebSearch: 'search' };
+// Map Claude Code's built-in tool names onto engine categories. Without
+// this, read-only tools like Glob/Grep fall into "unknown tool" review and
+// get blocked by default — a false positive on ordinary work.
+const TOOL_ALIASES = {
+  Bash: 'shell', Read: 'read_file', Write: 'write_file', Edit: 'write_file',
+  MultiEdit: 'write_file', NotebookEdit: 'write_file', NotebookRead: 'read_file',
+  WebFetch: 'fetch_url', WebSearch: 'search', Glob: 'search', Grep: 'search',
+  LS: 'list_dir', TodoWrite: 'list_todos',
+};
 
 export function hookVerdict(input, policy = {}) {
   const name = TOOL_ALIASES[input?.tool_name] ?? input?.tool_name ?? 'unknown';

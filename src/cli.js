@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import path from 'node:path';
 import { evaluate, toMarkdown, toSarif, RULES } from './core.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = (args, n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
+const fail = (message) => { console.error(`should-this-tool-call-run: ${message}`); process.exit(2); };
 const loadPolicy = (args) => {
   const file = opt(args, '--policy');
-  const policy = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  let policy = {};
+  if (file) {
+    try { policy = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (err) { fail(`could not read policy file ${file}: ${err.message}`); }
+  }
   const review = opt(args, '--review');
   if (review) policy.reviewAction = review;
   return policy;
@@ -15,10 +21,47 @@ const USAGE = `Usage:
   should-this-tool-call-run check [file|-] [--policy policy.json] [--format json|markdown|sarif] [--fail-on block|review|never]
   should-this-tool-call-run proxy [--policy policy.json] [--review queue|block|allow] [--queue review.jsonl] [--log audit.jsonl] -- <mcp server command...>
   should-this-tool-call-run hook [--policy policy.json] [--review block|ask|allow]
-  should-this-tool-call-run rules|benchmark`;
+  should-this-tool-call-run init claude-code|cursor|mcp [--write] [--force] [--policy policy.json] [-- <mcp server command...>]
+  should-this-tool-call-run rules|benchmark [--realworld]`;
 
 if (cmd === 'rules') { console.log(RULES.map(r => `${r.id}\t${r.sev}\t${r.title}`).join('\n')); process.exit(0); }
-if (cmd === 'benchmark') { const { run } = await import('../benchmark/run.js'); await run(); process.exit(0); }
+if (cmd === 'benchmark') {
+  if (rest.includes('--realworld') || rest.includes('realworld')) {
+    const { runRealworld } = await import('../benchmark/realworld.js');
+    await runRealworld();
+  } else {
+    const { run } = await import('../benchmark/run.js');
+    await run();
+  }
+  process.exit(0);
+}
+
+if (cmd === 'init') {
+  const sep = rest.indexOf('--');
+  const own = sep >= 0 ? rest.slice(0, sep) : rest;
+  const server = sep >= 0 ? rest.slice(sep + 1) : undefined;
+  const target = own.find(a => !a.startsWith('--') && a !== opt(own, '--policy'));
+  const { generateInit, INIT_TARGETS } = await import('./init.js');
+  if (!target || !INIT_TARGETS.includes(target)) fail(`init needs a target: ${INIT_TARGETS.join('|')}\n${USAGE}`);
+  if (server !== undefined && !server.length) fail('init: no server command after --');
+  const { path: relPath, config, notes } = generateInit(target, { policy: opt(own, '--policy'), server });
+  const text = JSON.stringify(config, null, 2) + '\n';
+  if (!own.includes('--write')) {
+    process.stdout.write(text);
+    console.error(`# Save as ${relPath} (or re-run with --write).`);
+    for (const note of notes) console.error(`# ${note}`);
+    process.exit(0);
+  }
+  const dest = path.resolve(relPath);
+  if (fs.existsSync(dest) && !own.includes('--force')) {
+    fail(`${relPath} already exists; refusing to overwrite without --force (merge the printed config by hand, or re-run with --force)`);
+  }
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, text);
+  console.log(`Wrote ${relPath}`);
+  for (const note of notes) console.log(`- ${note}`);
+  process.exit(0);
+}
 
 if (cmd === 'proxy') {
   const sep = rest.indexOf('--');
@@ -44,10 +87,12 @@ if (cmd === 'hook') {
 if (cmd !== 'check') { console.log(USAGE); process.exit(cmd ? 2 : 0); }
 const consumed = new Set(['--policy', '--format', '--fail-on'].flatMap(n => { const v = opt(rest, n); return v ? [n, v] : [n]; }));
 const file = rest.find(a => !a.startsWith('--') && !consumed.has(a));
-const raw = !file || file === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(file, 'utf8');
+let raw;
+try { raw = !file || file === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(file, 'utf8'); }
+catch (err) { fail(`could not read ${file}: ${err.message}`); }
 let input; try { input = JSON.parse(raw); } catch { input = raw; }
 const r = evaluate(input, loadPolicy(rest));
 const fmt = opt(rest, '--format', 'json');
 console.log(fmt === 'markdown' ? toMarkdown(r) : JSON.stringify(fmt === 'sarif' ? toSarif(r) : r, null, 2));
-const fail = opt(rest, '--fail-on', 'block');
-process.exit(fail === 'never' ? 0 : fail === 'review' && r.decision !== 'allow' ? 1 : r.decision === 'block' ? 1 : 0);
+const failOn = opt(rest, '--fail-on', 'block');
+process.exit(failOn === 'never' ? 0 : failOn === 'review' && r.decision !== 'allow' ? 1 : r.decision === 'block' ? 1 : 0);

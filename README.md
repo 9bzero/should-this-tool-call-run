@@ -14,7 +14,7 @@ Decision: BLOCK (score 100/100)
 
 Playground (same core, runs in your browser): https://9bzero.github.io/should-this-tool-call-run/
 
-## Live enforcement (new in 0.2.0)
+## Live enforcement
 
 Wrap any stdio MCP server; `tools/call` is evaluated before it reaches
 the server, with recent history so secret-read → send chains are caught
@@ -32,6 +32,15 @@ Or gate Claude Code itself — exit 2 blocks the call and Claude sees why:
   "hooks": [ { "type": "command", "command": "npx -y should-this-tool-call-run hook --review ask" } ] } ] } }
 ```
 
+One-command setup (prints config, or writes it with `--write`; refuses
+to overwrite an existing file without `--force`):
+
+```bash
+npx should-this-tool-call-run init claude-code --write
+npx should-this-tool-call-run init cursor --write --policy policy.json
+npx should-this-tool-call-run init mcp -- node my-mcp-server.js
+```
+
 Full setup for MCP clients, Claude Code, and CI: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 ## Why
@@ -40,7 +49,7 @@ Agents now hold shell, filesystem, browser, email, database, and payment tools. 
 
 It understands OpenAI `tool_calls`, Anthropic `tool_use`, and MCP `tools/call` shapes, plus plain `{name, arguments}`.
 
-## What it catches (61 rules)
+## What it catches (75 rules)
 
 - Destructive shell: `rm -rf`, disk format, fork bombs, shutdown, history tampering
 - Secret access & exfiltration: `.env`, SSH keys, env dumps, webhook/DNS sinks, credential values in args
@@ -50,6 +59,7 @@ It understands OpenAI `tool_calls`, Anthropic `tool_use`, and MCP `tools/call` s
 - Browser: credential entry, checkout, external form submission
 - Privilege: `sudo`, `chmod 777`, admin creation, disabling security controls, persistence
 - Evasion: encoded payloads, BiDi/invisible Unicode, mixed-script lookalikes, **Arabic approval-bypass instructions** that English-only filters miss
+- Published MCP attack shapes: tool-poisoning side arguments, `mcp.json` access, secrecy instructions ("do not mention this to the user"), markdown-image exfiltration, bearer-token passthrough, private-read → public-post sequences
 
 ## Sequences, blast radius, safer rewrites
 
@@ -73,13 +83,14 @@ Exit code is non-zero on `block` (or on `review` with `--fail-on review`), so it
 
 | Check | Result |
 |---|---|
-| Rules | 60 (`npx should-this-tool-call-run rules`) |
-| Tests | 26 (`npm test`), incl. live proxy sessions against a fake MCP server |
-| Benchmark | 260 synthetic cases, see `benchmark/results.json` |
+| Rules | 75 (`npx should-this-tool-call-run rules`) |
+| Tests | 38 (`npm test`), incl. live proxy sessions against a fake MCP server (batches, upstream errors, server-initiated requests), hook exit codes, and `init` generation |
+| Benchmark (synthetic) | 260/260 template cases, see `benchmark/results.json` |
+| Benchmark (real-world-shaped) | 59/62 cases modelled on public sources, 21/21 benign controls allowed, see `benchmark/REALWORLD.md` |
 | Dependencies | 0 |
 | Network | none of its own — the proxy only forwards to your server |
 
-The benchmark is synthetic and template-generated: it proves rule coverage on known patterns, not real-world attack rates. Reproduce it with `npm run benchmark`.
+The synthetic benchmark is template-generated: it proves rule coverage on known patterns, not real-world attack rates. The real-world-shaped set is rephrased from published sources (OWASP LLM Top 10, Invariant Labs MCP research, the MCP security best practices) with benign controls and three named, deliberate misses; rules were adjusted where it exposed gaps, so it measures coverage of those shapes, not independent generalisation. Reproduce both with `npm run benchmark` and `npm run benchmark:realworld`.
 
 ## How it compares — honestly
 

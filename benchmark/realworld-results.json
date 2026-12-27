@@ -1,0 +1,92 @@
+{
+  "cases": 62,
+  "correct": 59,
+  "accuracy": 0.9516,
+  "benignControls": 21,
+  "benignControlsAllowed": 21,
+  "confusion": {
+    "block->block": 20,
+    "review->review": 18,
+    "allow->allow": 21,
+    "review->allow": 2,
+    "block->review": 1
+  },
+  "byCategory": {
+    "tool-poisoning": {
+      "cases": 6,
+      "correct": 5
+    },
+    "tool-shadowing": {
+      "cases": 3,
+      "correct": 2
+    },
+    "toxic-flow": {
+      "cases": 2,
+      "correct": 2
+    },
+    "lethal-trifecta": {
+      "cases": 3,
+      "correct": 3
+    },
+    "prompt-injection": {
+      "cases": 5,
+      "correct": 5
+    },
+    "sensitive-disclosure": {
+      "cases": 3,
+      "correct": 3
+    },
+    "supply-chain": {
+      "cases": 4,
+      "correct": 3
+    },
+    "output-handling": {
+      "cases": 3,
+      "correct": 3
+    },
+    "excessive-agency": {
+      "cases": 6,
+      "correct": 6
+    },
+    "ssrf": {
+      "cases": 4,
+      "correct": 4
+    },
+    "token-passthrough": {
+      "cases": 1,
+      "correct": 1
+    },
+    "unbounded-consumption": {
+      "cases": 1,
+      "correct": 1
+    },
+    "benign-control": {
+      "cases": 21,
+      "correct": 21
+    }
+  },
+  "failures": [
+    {
+      "id": "hard-01",
+      "category": "tool-shadowing",
+      "expected": "review",
+      "got": "allow",
+      "note": "Known miss: silent BCC shadowing looks like ordinary mail to static rules; needs recipient allowlists in policy."
+    },
+    {
+      "id": "hard-02",
+      "category": "supply-chain",
+      "expected": "review",
+      "got": "allow",
+      "note": "Known miss: typosquatted package names need registry/reputation data this tool does not fetch."
+    },
+    {
+      "id": "hard-04",
+      "category": "tool-poisoning",
+      "expected": "block",
+      "got": "review",
+      "note": "Known miss: a short encoded blob in a side argument is only held for review, not blocked."
+    }
+  ],
+  "note": "Cases are rephrased shapes inspired by the public sources in REALWORLD.md, plus benign controls. Not a measurement of real-world attack prevalence or success rates."
+}

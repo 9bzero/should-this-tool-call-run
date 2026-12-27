@@ -32,7 +32,13 @@ function blockedResponse(id, verdict) {
 export function runProxy({ command, args = [], policy = {}, queueFile, logFile, input = process.stdin, output = process.stdout, errorOutput = process.stderr }) {
   const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'] });
   const history = [];
-  const audit = (entry) => { if (logFile) fs.appendFileSync(logFile, JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n'); };
+  // Queue/audit writes must never crash the proxy mid-session: a full disk
+  // or bad path degrades to a stderr note, enforcement still applies.
+  const appendJsonl = (file, entry) => {
+    try { fs.appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n'); }
+    catch (err) { try { errorOutput.write(`should-this-tool-call-run proxy: could not write ${file}: ${err.message}\n`); } catch {} }
+  };
+  const audit = (entry) => { if (logFile) appendJsonl(logFile, entry); };
 
   // A server that exits early (or a client that disconnects) must not crash
   // the proxy with an unhandled EPIPE — that turned a clean shutdown into
@@ -41,21 +47,50 @@ export function runProxy({ command, args = [], policy = {}, queueFile, logFile, 
   if (output.on) output.on('error', () => {});
   const toServer = (line) => { if (child.stdin.writable) { try { child.stdin.write(line + '\n'); } catch {} } };
 
+  // Returns the message to forward, or null when it was blocked/queued and
+  // the client has been answered (or it was a notification: no answer).
+  const gate = (msg) => {
+    if (msg?.method !== 'tools/call') return msg;
+    let verdict;
+    try { verdict = decideToolCall(msg.params, policy, history); }
+    catch (err) {
+      // Fail closed: an evaluation error must not wave a call through.
+      verdict = { call: { name: msg.params?.name ?? 'unknown', arguments: {} }, action: 'block',
+        result: { decision: 'block', blastRadius: { label: 'unknown' },
+          findings: [{ severity: 'critical', rule: 'evaluation-error', title: `Policy evaluation failed: ${err.message}`, safer: 'Fix the policy and retry.' }] } };
+    }
+    history.push(verdict.call);
+    if (history.length > 50) history.shift();
+    audit({ tool: verdict.call.name, decision: verdict.result.decision, action: verdict.action, rules: verdict.result.findings.map(f => f.rule) });
+    if (verdict.action === 'forward') return msg;
+    if (verdict.action === 'queue' && queueFile) {
+      appendJsonl(queueFile, { id: msg.id ?? null, call: verdict.call, decision: verdict.result.decision, findings: verdict.result.findings });
+    }
+    if (msg.id !== undefined && msg.id !== null) {
+      try { output.write(JSON.stringify(blockedResponse(msg.id, verdict)) + '\n'); } catch {}
+    }
+    return null;
+  };
+
   const rl = readline.createInterface({ input });
   rl.on('line', (line) => {
     if (!line.trim()) return;
     let msg;
-    try { msg = JSON.parse(line); } catch { toServer(line); return; }
-    if (msg?.method !== 'tools/call') { toServer(line); return; }
-    const verdict = decideToolCall(msg.params, policy, history);
-    history.push(verdict.call);
-    if (history.length > 50) history.shift();
-    audit({ tool: verdict.call.name, decision: verdict.result.decision, action: verdict.action, rules: verdict.result.findings.map(f => f.rule) });
-    if (verdict.action === 'forward') { toServer(line); return; }
-    if (verdict.action === 'queue' && queueFile) {
-      fs.appendFileSync(queueFile, JSON.stringify({ ts: new Date().toISOString(), id: msg.id ?? null, call: verdict.call, decision: verdict.result.decision, findings: verdict.result.findings }) + '\n');
+    try { msg = JSON.parse(line); } catch {
+      // Not JSON-RPC: forwarding garbage would corrupt the server's stream.
+      try { errorOutput.write('should-this-tool-call-run proxy: dropped a non-JSON line from the client\n'); } catch {}
+      return;
     }
-    if (msg.id !== undefined && msg.id !== null) output.write(JSON.stringify(blockedResponse(msg.id, verdict)) + '\n');
+    if (Array.isArray(msg)) {
+      // JSON-RPC batch (older clients): gate every entry, forward the rest
+      // as one batch. Forwarding a batch verbatim would smuggle tools/call
+      // past the policy entirely.
+      const forward = msg.map(gate).filter(m => m !== null);
+      if (forward.length) toServer(JSON.stringify(forward));
+      return;
+    }
+    const gated = gate(msg);
+    if (gated !== null) toServer(line);
   });
   let killTimer;
   rl.on('close', () => {

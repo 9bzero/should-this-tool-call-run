@@ -3,6 +3,20 @@
 Three ways to put should-this-tool-call-run in front of execution.
 All local, zero dependencies, no network.
 
+## 0. One-command setup (`init`)
+
+```bash
+npx should-this-tool-call-run init claude-code|cursor|mcp [--write] [--force] [--policy policy.json] [-- <mcp server command...>]
+```
+
+Without `--write` it prints the config as JSON (notes go to stderr, so
+stdout stays pipeable). With `--write` it creates the conventional
+project file — `.claude/settings.json`, `.cursor/mcp.json`, or
+`.mcp.json` — and refuses to overwrite an existing file unless
+`--force` is given. For `cursor`/`mcp`, anything after `--` becomes the
+wrapped server command; the default wraps the filesystem MCP server as
+a placeholder you replace with your real server.
+
 ## 1. MCP stdio proxy (live enforcement)
 
 Wrap any stdio MCP server. The proxy forwards JSON-RPC verbatim except
@@ -39,6 +53,13 @@ Options: `--review queue|block|allow` (default `queue`),
 `--queue <file>` (default `should-this-tool-call-run.review.jsonl`),
 `--log <file>` for a JSONL audit trail of every decision.
 
+Everything that is not `tools/call` is forwarded verbatim — `initialize`,
+`tools/list`, notifications, string/numeric ids, upstream JSON-RPC
+errors, and server-initiated requests (sampling, roots, elicitation).
+JSON-RPC batches are gated entry by entry rather than forwarded whole,
+and a non-JSON line from the client is dropped with a stderr note
+instead of corrupting the server's stream.
+
 Honest limits: stdio transport only (no HTTP/SSE servers yet), the
 review queue is a file, not an approval UI — a queued call is not
 executed and must be re-issued after a human approves it. Rules are
@@ -53,7 +74,7 @@ Add to `.claude/settings.json` in your project (or `~/.claude/settings.json`):
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Write|Edit|WebFetch",
+        "matcher": "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|WebFetch",
         "hooks": [
           { "type": "command",
             "command": "npx -y should-this-tool-call-run hook --policy /home/me/policy.json" }

@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Write|Edit|WebFetch",
+        "matcher": "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|WebFetch",
         "hooks": [
           { "type": "command", "command": "npx -y should-this-tool-call-run hook --review ask" }
         ]
