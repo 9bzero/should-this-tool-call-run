@@ -1,18 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Distribution surface: `Dockerfile` (`node:22-alpine`, unprivileged
-  `node` user, CLI entrypoint, read-only `/scan` mount documented),
-  `.dockerignore`, a root `SKILL.md` for agent-skill directories, a
-  prepared MCP Registry `server.json` with the matching `mcpName` in
-  `package.json` (listing not yet published: the named npm version must
-  ship first, then `mcp-publisher login github` and `publish` by the
-  owner), and `docs/DISTRIBUTION.md` with the exact remaining human
-  steps. Structural tests keep `server.json`, the Dockerfile, and
-  `SKILL.md` consistent with `package.json` and the real `proxy`
-  command.
-
 ## 0.5.0
 - HTTP/SSE proxy: new `http-proxy` command sits between an MCP client
   and a streamable-HTTP MCP server (`--upstream <url>`, binds
@@ -44,12 +31,26 @@
   proxy plus the exact `http-proxy` command for your upstream. Pins in
   generated configs/examples bumped to 0.5.0. Library exports
   `createHttpProxy` and `createApprovalQueue`.
-- Tests: 66 (15 new live HTTP/approval tests against a fake
+- Tests: 71 (15 new live HTTP/approval tests against a fake
   streamable-HTTP MCP server: allow, block, approve, deny, timeout,
   token/header enforcement, mixed batch merge, SSE passthrough, GET
   stream + DELETE, upstream 500/unreachable, notifications, non-JSON
-  rejection, sequence chain, stdio approval port). Benchmarks
-  unchanged. Still zero dependencies.
+  rejection, sequence chain, stdio approval port; plus the
+  distribution-surface tests below). Benchmarks unchanged. Still zero
+  dependencies.
+
+## Unreleased
+
+- Distribution surface: `Dockerfile` (`node:22-alpine`, unprivileged
+  `node` user, CLI entrypoint, read-only `/scan` mount documented),
+  `.dockerignore`, a root `SKILL.md` for agent-skill directories, a
+  prepared MCP Registry `server.json` with the matching `mcpName` in
+  `package.json` (listing not yet published: the named npm version must
+  ship first, then `mcp-publisher login github` and `publish` by the
+  owner), and `docs/DISTRIBUTION.md` with the exact remaining human
+  steps. Structural tests keep `server.json`, the Dockerfile, and
+  `SKILL.md` consistent with `package.json` and the real `proxy`
+  command.
 
 ## 0.4.0
 - Static MCP config audit: new `mcp-config` command reads an
