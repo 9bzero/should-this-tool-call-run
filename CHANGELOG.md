@@ -41,6 +41,46 @@
 
 ## Unreleased
 
+- Rate limits (opt-in, both proxies): sliding-window caps on
+  `tools/call` — global `maxCalls`, per-tool `perToolMax`, and
+  per-tool overrides (`null` = uncapped, `0` = blocked) — via policy
+  `rateLimit`, `--rate-limit 120/60` / `--rate-limit-per-tool 30`, or
+  `STCR_RATE_LIMIT[_PER_TOOL]` (CLI beats env beats policy). Off by
+  default so existing setups are unchanged; only calls that would
+  execute or await approval consume the window. An excess call is
+  answered locally with a JSON-RPC error (`-32029`, `retryAfterMs`
+  included), audit-logged as `rate-limited`, and never forwarded.
+  Limits are per proxy process (all sessions share them). A malformed
+  limit fails at startup instead of silently meaning unlimited.
+- Redaction (on by default): credential values — known token shapes,
+  `Authorization` headers, sensitive field names (`apiKey`,
+  `password`, `access_token`, …), URL credentials/query parameters,
+  PEM blocks, JWTs — are masked as `[redacted]` in the audit log,
+  review queue, and approval page payload. The forwarded call's
+  arguments are never altered; placeholders (`<your-token>`, `${VAR}`)
+  are left alone. Opt out with `--no-redact` / `"redact": false`.
+  Pattern-based, like the rest of the tool: a novel secret format
+  under an innocent field name can still reach a log.
+- Legacy HTTP+SSE transport (`http-proxy --legacy-sse`): for
+  2024-11-05 servers with separate `/sse` + `/messages` endpoints.
+  The proxy rewrites the upstream `endpoint` event to point at
+  itself, gates every POSTed `tools/call` (policy, approval, rate
+  limits, redaction, per-session sequence history), forwards allowed
+  calls to the real endpoint, and answers blocked/denied/rate-limited
+  calls as `message` events on the client's SSE stream. Server
+  notifications/requests relay verbatim; a POST naming no live
+  session is refused (404), never forwarded. The POST is answered
+  202 before gating finishes, so a denied call's answer arrives on
+  the stream. Library exports `redactValue`, `redactString`,
+  `createRateLimiter`, `normalizeRateLimit`, `parseRateLimitSpec`,
+  `resolveRateLimit`.
+- Tests: 86 (15 new: redaction patterns/placeholders, sliding-window
+  global/per-tool/retry behaviour, config resolution and validation,
+  rate-limit + redaction integration over streamable HTTP and stdio
+  CLI, and legacy HTTP+SSE sessions against a fake legacy server —
+  endpoint rewriting, allow/block/approve/deny/rate-limit,
+  unknown-session refusal, sequence history). Still zero
+  dependencies.
 - Distribution surface: `Dockerfile` (`node:22-alpine`, unprivileged
   `node` user, CLI entrypoint, read-only `/scan` mount documented),
   `.dockerignore`, a root `SKILL.md` for agent-skill directories, a

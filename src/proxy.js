@@ -3,7 +3,11 @@
 // evaluated first. Blocked calls never reach the server; review calls are
 // queued to a JSONL file (default) and also not forwarded — or, with
 // --approval-port, held for a human decision on a loopback approval
-// page (see approval.js). Zero deps.
+// page (see approval.js). Opt-in sliding-window rate limits
+// (rate-limit.js) cap call volume; audit/queue/approval copies are
+// secret-redacted (redact.js) while the forwarded call is untouched.
+// The gate below is shared by the stdio, streamable-HTTP, and legacy
+// HTTP+SSE proxies so all three enforce identically. Zero deps.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -11,6 +15,8 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { evaluate } from './core.js';
 import { createApprovalQueue, handleApprovalRequest } from './approval.js';
+import { redactValue, redactString } from './redact.js';
+import { createRateLimiter, rateLimitResponse } from './rate-limit.js';
 
 export function decideToolCall(params, policy = {}, history = []) {
   const call = { name: params?.name ?? 'unknown', arguments: params?.arguments ?? {} };
@@ -24,9 +30,10 @@ export function decideToolCall(params, policy = {}, history = []) {
   return { call, result, action };
 }
 
-export function blockedResponse(id, verdict, outcome) {
+export function blockedResponse(id, verdict, outcome, redact = true) {
   const reasons = verdict.result.findings.slice(0, 5)
-    .map(f => `- [${f.severity}] ${f.rule}: ${f.title}. Safer: ${f.safer}`).join('\n');
+    .map(f => `- [${f.severity}] ${f.rule}: ${f.title}. Safer: ${f.safer}`)
+    .map(line => redact ? redactString(line) : line).join('\n');
   const text = outcome === 'denied'
     ? `Tool call denied by the human reviewer in should-this-tool-call-run and NOT executed.\n${reasons}`
     : outcome === 'timeout'
@@ -48,7 +55,50 @@ export function safeDecide(params, policy, history) {
   }
 }
 
-export function runProxy({ command, args = [], policy = {}, queueFile, logFile, approvalPort, approvalTimeoutMs, input = process.stdin, output = process.stdout, errorOutput = process.stderr }) {
+// The shared tools/call gate. Returns { forward } to pass the original
+// message on untouched, { response } to answer locally (blocked,
+// denied, or rate-limited), or {} for a dropped notification.
+// Policy verdicts come first; only calls that would execute or wait
+// for approval consume the rate-limit window, so a burst of already
+// blocked calls cannot starve legitimate ones. Queue/audit/approval
+// copies are redacted; history keeps the original in memory only, for
+// sequence detection, and is never written anywhere.
+export function createGate({ policy = {}, queueFile, approvals = null, rateLimiter = null, appendJsonl, audit, redact = policy.redact !== false }) {
+  const limiter = rateLimiter ?? createRateLimiter(policy.rateLimit);
+  const maybeRedact = (entry) => redact ? redactValue(entry) : entry;
+  const write = (file, entry) => appendJsonl(file, maybeRedact(entry));
+  return async function gate(msg, history) {
+    if (msg?.method !== 'tools/call') return { forward: msg };
+    const verdict = safeDecide(msg.params, policy, history);
+    history.push(verdict.call);
+    if (history.length > 50) history.shift();
+    const hasId = msg.id !== undefined && msg.id !== null;
+    const rules = verdict.result.findings.map(f => f.rule);
+    if (verdict.action !== 'block' && limiter) {
+      const check = limiter.check(verdict.call.name);
+      if (!check.allowed) {
+        if (audit) audit(maybeRedact({ tool: verdict.call.name, decision: verdict.result.decision, action: 'rate-limited', rules: [...rules, 'rate-limit'], scope: check.scope, limit: check.limit, windowMs: check.windowMs, retryAfterMs: check.retryAfterMs }));
+        return { response: hasId ? rateLimitResponse(msg.id, check) : undefined };
+      }
+    }
+    if (verdict.action === 'queue' && queueFile) {
+      write(queueFile, { id: msg.id ?? null, call: verdict.call, decision: verdict.result.decision, findings: verdict.result.findings });
+    }
+    let action = verdict.action, outcome;
+    if (action === 'queue' && approvals) {
+      ({ outcome } = await approvals.request({ call: verdict.call, findings: verdict.result.findings, decision: verdict.result.decision, redact }));
+      action = outcome === 'approved' ? 'forward' : 'block';
+    }
+    if (audit) audit(maybeRedact({ tool: verdict.call.name, decision: verdict.result.decision, action, outcome, rules }));
+    if (action === 'forward') return { forward: msg };
+    return { response: hasId ? blockedResponse(msg.id, verdict, outcome, redact) : undefined };
+  };
+}
+
+export function runProxy({ command, args = [], policy = {}, queueFile, logFile, approvalPort, approvalTimeoutMs, rateLimit, input = process.stdin, output = process.stdout, errorOutput = process.stderr }) {
+  // Validate rate-limit config before spawning anything: a malformed
+  // limit must fail loudly, not silently mean unlimited.
+  const rateLimiter = createRateLimiter(rateLimit ?? policy.rateLimit);
   const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'] });
   const history = [];
   // Queue/audit writes must never crash the proxy mid-session: a full disk
@@ -86,25 +136,14 @@ export function runProxy({ command, args = [], policy = {}, queueFile, logFile, 
     });
   }
 
-  // Returns the message to forward, or null when it was blocked/queued and
-  // the client has been answered (or it was a notification: no answer).
-  const gate = async (msg) => {
-    if (msg?.method !== 'tools/call') return msg;
-    const verdict = safeDecide(msg.params, policy, history);
-    history.push(verdict.call);
-    if (history.length > 50) history.shift();
-    if (verdict.action === 'queue' && queueFile) {
-      appendJsonl(queueFile, { id: msg.id ?? null, call: verdict.call, decision: verdict.result.decision, findings: verdict.result.findings });
-    }
-    let action = verdict.action, outcome;
-    if (action === 'queue' && approvals) {
-      ({ outcome } = await approvals.request({ call: verdict.call, findings: verdict.result.findings, decision: verdict.result.decision }));
-      action = outcome === 'approved' ? 'forward' : 'block';
-    }
-    audit({ tool: verdict.call.name, decision: verdict.result.decision, action, outcome, rules: verdict.result.findings.map(f => f.rule) });
-    if (action === 'forward') return msg;
-    if (msg.id !== undefined && msg.id !== null) {
-      try { output.write(JSON.stringify(blockedResponse(msg.id, verdict, outcome)) + '\n'); } catch {}
+  // Shared gate (see createGate). Local answers are written straight to
+  // the client; forwarded messages keep their original bytes.
+  const gate = createGate({ policy, queueFile, approvals, rateLimiter, appendJsonl, audit });
+  const gateOne = async (msg) => {
+    const gated = await gate(msg, history);
+    if (gated.forward !== undefined) return gated.forward;
+    if (gated.response !== undefined) {
+      try { output.write(JSON.stringify(gated.response) + '\n'); } catch {}
     }
     return null;
   };
@@ -127,11 +166,11 @@ export function runProxy({ command, args = [], policy = {}, queueFile, logFile, 
         // as one batch. Forwarding a batch verbatim would smuggle tools/call
         // past the policy entirely.
         const forward = [];
-        for (const entry of msg) { const gated = await gate(entry); if (gated !== null) forward.push(gated); }
+        for (const entry of msg) { const gated = await gateOne(entry); if (gated !== null) forward.push(gated); }
         if (forward.length) toServer(JSON.stringify(forward));
         return;
       }
-      const gated = await gate(msg);
+      const gated = await gateOne(msg);
       if (gated !== null) toServer(line);
     }).catch(() => {});
   });

@@ -42,6 +42,18 @@ npx should-this-tool-call-run http-proxy --upstream http://127.0.0.1:3000/mcp --
 npx should-this-tool-call-run init mcp-http -- http://127.0.0.1:3000/mcp
 ```
 
+Legacy HTTP+SSE servers (2024-11-05, separate `/sse` + `/messages`
+endpoints) work too with `--legacy-sse`: the proxy rewrites the
+server's `endpoint` event to point at itself, gates every POSTed
+`tools/call`, and delivers blocked/denied answers on the client's SSE
+stream. Both proxies also support opt-in sliding-window **rate limits**
+(global and per-tool; `--rate-limit 120/60 --rate-limit-per-tool 30`,
+`STCR_RATE_LIMIT` env, or `rateLimit` in the policy — off by default,
+excess calls get a local JSON-RPC error and are audit-logged), and
+**redaction is on by default**: secrets in arguments are masked in the
+audit log, review queue, and approval page, while the forwarded call
+itself is never altered (`--no-redact` / `"redact": false` opts out).
+
 Or gate Claude Code itself — exit 2 blocks the call and Claude sees why:
 
 ```json
@@ -109,7 +121,9 @@ Pass an **array** of calls and the whole sequence is judged, not just each call:
 
 ```json
 { "allowedHosts": ["api.github.com"], "maxAmount": 100,
-  "requireApprovalFor": ["payment", "email"], "reviewTools": ["shell"] }
+  "requireApprovalFor": ["payment", "email"], "reviewTools": ["shell"],
+  "rateLimit": { "windowSeconds": 60, "maxCalls": 120, "perToolMax": 30,
+                 "perTool": { "shell": 10 } } }
 ```
 
 ```bash
@@ -124,7 +138,7 @@ Exit code is non-zero on `block` (or on `review` with `--fail-on review`), so it
 | Check | Result |
 |---|---|
 | Rules | 76 tool-call + 20 MCP-config (`npx should-this-tool-call-run rules`) |
-| Tests | 71 (`npm test`), incl. live stdio + HTTP proxy sessions against fake MCP servers (allow/block, approval approve/deny/timeout, batches, SSE passthrough, upstream errors, server-initiated requests), hook exit codes, `init` generation, static MCP-config checks, and distribution-surface consistency |
+| Tests | 86 (`npm test`), incl. live stdio + streamable-HTTP + legacy HTTP+SSE proxy sessions against fake MCP servers (allow/block, approval approve/deny/timeout, batches, SSE passthrough, endpoint rewriting, upstream errors, server-initiated requests, rate-limit and redaction behaviour), hook exit codes, `init` generation, static MCP-config checks, and distribution-surface consistency |
 | MCP config sample | 27 public `mcpServers` examples from server documentation, re-checked statically: 7 allow / 20 review / 0 block; fetch-and-run + unpinned in 20/27, credential-name disclosure in 8/27, local endpoints disclosed (not SSRF-blocked) in 7/27, capability scope on 27/27. Documentation examples are placeholder-clean, so this measures false-positive behaviour and disclosure coverage, not malicious-config detection |
 | Benchmark (synthetic) | 260/260 template cases, see `benchmark/results.json` |
 | Benchmark (real-world-shaped) | 59/62 cases modelled on public sources, 21/21 benign controls allowed, see `benchmark/REALWORLD.md` |
@@ -140,7 +154,7 @@ three tools on real public artifacts (144 skills, 24 instruction files,
 
 ## How it compares — honestly
 
-Runtime MCP firewalls and proxies (for example mcp-seatbelt, mcp-firewall, and Vanzik-style gateways) sit **in the request path** and enforce live, with rate limits, loop breakers, and audit logs. Since 0.2.0 this tool can sit there too (stdio), and since 0.5.0 as an HTTP/SSE proxy with a human approval page — but those projects are still more mature as pure runtime gateways: no rate limits, loop breakers, or redaction here, and if you need those today, use one.
+Runtime MCP firewalls and proxies (for example mcp-seatbelt, mcp-firewall, and Vanzik-style gateways) sit **in the request path** and enforce live, with rate limits, loop breakers, and audit logs. Since 0.2.0 this tool can sit there too (stdio), since 0.5.0 as an HTTP/SSE proxy with a human approval page, and now with opt-in rate limits, default-on redaction of logs/queue/approval payloads, and the legacy HTTP+SSE transport — but those projects are still more mature as pure runtime gateways (distributed limits, richer observability, broader protocol coverage), and if you need those today, use one.
 
 Where this tool still differs is that the same engine also runs **offline** — CI, code review, playground, approval UI — and explains itself:
 
@@ -149,16 +163,17 @@ Where this tool still differs is that the same engine also runs **offline** — 
 | Where it sits | Offline (CI, review, playground) **and** live (MCP stdio + HTTP/SSE proxy, approval page, Claude Code hook) | Live request path only |
 | Input | Any JSON tool call — OpenAI, Anthropic, MCP, or a whole sequence | Live MCP traffic |
 | Sequence analysis | Yes: secret-read → send, encode → send, cumulative payments, repeat loops | Per-call, plus rate/loop limits |
+| Rate limits / redaction | Opt-in sliding-window limits (global + per-tool, per proxy process); secrets redacted from audit log, review queue, and approval page by default | Usually built in, often distributed |
 | Output | Decision + blast-radius score + reversible/irreversible + **safer rewritten call** | Allow / deny / redact |
 | Arabic / BiDi / encoded args | First-class rules | Varies |
 | Proof | Public, breakable benchmark (`benchmark/`) + instant playground | Varies |
 | Enforcement | Real blocking in proxy/hook mode; advisory in offline mode | Real blocking |
 
-No superiority claim: the HTTP proxy covers streamable HTTP only (not the legacy HTTP+SSE two-endpoint transport), there are no rate limits or redaction, and heuristic rules can be evaded by novel phrasing. The intended stack is this engine in CI and in front of the server, plus a sandbox at runtime.
+No superiority claim: rate limits are off until you opt in and are per proxy process (not shared across replicas), redaction is pattern-based (a novel secret format under an innocent field name can slip into a log), and heuristic rules can be evaded by novel phrasing. The intended stack is this engine in CI and in front of the server, plus a sandbox at runtime.
 
 ## Limits
 
-Static analysis cannot see intent or runtime state. The HTTP proxy gates JSON-RPC POSTs to a streamable-HTTP server (a non-JSON body is rejected, not forwarded; the legacy HTTP+SSE transport with separate `/sse` + `/messages` endpoints is not supported); when a batch mixes forwarded and locally blocked entries, that one upstream reply is buffered and merged instead of streamed. Server-initiated messages on the GET stream pass through ungated — `tools/call` only travels client → server, which is the gated direction. Review calls denied or timed out on the approval page are not executed and must be re-issued. A renamed tool, a novel encoding, or a multi-step chain split across calls can evade individual rules. Treat `allow` as "no known pattern matched", never as proof of safety. Keep human approval for irreversible actions.
+Static analysis cannot see intent or runtime state. The HTTP proxy gates JSON-RPC POSTs to a streamable-HTTP server, or — with `--legacy-sse` — POSTs to the endpoint a legacy HTTP+SSE server names (a non-JSON body is rejected, not forwarded; a legacy POST with no live session is refused, and its 202 is answered before gating finishes, so a denied call's answer arrives on the SSE stream). When a streamable batch mixes forwarded and locally blocked entries, that one upstream reply is buffered and merged instead of streamed. Server-initiated messages pass through ungated in both transports — `tools/call` only travels client → server, which is the gated direction. Rate limits are off by default and count only calls that would execute or await approval; redaction covers known credential shapes and sensitive field names, not every possible secret. Review calls denied or timed out on the approval page are not executed and must be re-issued. A renamed tool, a novel encoding, or a multi-step chain split across calls can evade individual rules. Treat `allow` as "no known pattern matched", never as proof of safety. Keep human approval for irreversible actions.
 
 ## FAQ
 

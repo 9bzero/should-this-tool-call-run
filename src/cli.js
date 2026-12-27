@@ -15,13 +15,26 @@ const loadPolicy = (args) => {
   }
   const review = opt(args, '--review');
   if (review) policy.reviewAction = review;
+  if (args.includes('--no-redact')) policy.redact = false;
   return policy;
+};
+// Rate limits: policy file < STCR_RATE_LIMIT[_PER_TOOL] env < CLI flags.
+// Resolved (and validated) here so a malformed limit fails at startup
+// with a plain message instead of silently meaning unlimited.
+const loadRateLimit = async (args, policy) => {
+  const { resolveRateLimit } = await import('./rate-limit.js');
+  try {
+    return resolveRateLimit(policy, {
+      spec: opt(args, '--rate-limit'),
+      perToolMax: opt(args, '--rate-limit-per-tool'),
+    });
+  } catch (err) { fail(err.message); }
 };
 const USAGE = `Usage:
   should-this-tool-call-run check [file|-] [--policy policy.json] [--format json|markdown|sarif] [--fail-on block|review|never]
   should-this-tool-call-run mcp-config [file|-] [--policy policy.json] [--format json|markdown|sarif] [--fail-on block|review|never]  (static check of an mcpServers config; starts nothing)
-  should-this-tool-call-run proxy [--policy policy.json] [--review queue|block|allow] [--queue review.jsonl] [--log audit.jsonl] [--approval-port 8788] [--approval-timeout 120] -- <mcp server command...>
-  should-this-tool-call-run http-proxy --upstream http://127.0.0.1:3000/mcp [--port 8787] [--host 127.0.0.1] [--policy policy.json] [--review approve|queue|block|allow] [--approval-timeout 120] [--queue review.jsonl] [--log audit.jsonl]
+  should-this-tool-call-run proxy [--policy policy.json] [--review queue|block|allow] [--queue review.jsonl] [--log audit.jsonl] [--approval-port 8788] [--approval-timeout 120] [--rate-limit 120/60] [--rate-limit-per-tool 30] [--no-redact] -- <mcp server command...>
+  should-this-tool-call-run http-proxy --upstream http://127.0.0.1:3000/mcp [--legacy-sse] [--port 8787] [--host 127.0.0.1] [--policy policy.json] [--review approve|queue|block|allow] [--approval-timeout 120] [--queue review.jsonl] [--log audit.jsonl] [--rate-limit 120/60] [--rate-limit-per-tool 30] [--no-redact]
   should-this-tool-call-run hook [--policy policy.json] [--review block|ask|allow]
   should-this-tool-call-run init claude-code|cursor|mcp|mcp-http [--write] [--force] [--policy policy.json] [-- <mcp server command...>]
   should-this-tool-call-run rules|benchmark [--realworld]`;
@@ -77,12 +90,14 @@ if (cmd === 'proxy') {
   if (!serverCmd.length) { console.error(USAGE); process.exit(2); }
   const { runProxy } = await import('./proxy.js');
   const approvalPort = opt(own, '--approval-port');
+  const policy = loadPolicy(own);
   process.exit(await runProxy({
-    command: serverCmd[0], args: serverCmd.slice(1), policy: loadPolicy(own),
+    command: serverCmd[0], args: serverCmd.slice(1), policy,
     queueFile: opt(own, '--queue', 'should-this-tool-call-run.review.jsonl'),
     logFile: opt(own, '--log'),
     approvalPort: approvalPort === undefined ? undefined : Number(approvalPort),
     approvalTimeoutMs: Number(opt(own, '--approval-timeout', '120')) * 1000,
+    rateLimit: await loadRateLimit(own, policy),
   }));
 }
 
@@ -96,6 +111,8 @@ if (cmd === 'http-proxy') {
   if (!['approve', 'queue', 'block', 'allow'].includes(review)) fail(`--review must be approve|queue|block|allow, got ${review}`);
   if (review === 'approve' || review === 'queue') delete policy.reviewAction;
   const { createHttpProxy } = await import('./http-proxy.js');
+  const rateLimit = await loadRateLimit(rest, policy);
+  const legacySse = rest.includes('--legacy-sse');
   let proxy;
   try {
     proxy = createHttpProxy({
@@ -103,12 +120,13 @@ if (cmd === 'http-proxy') {
       approvalTimeoutMs: Number(opt(rest, '--approval-timeout', '120')) * 1000,
       queueFile: opt(rest, '--queue', 'should-this-tool-call-run.review.jsonl'),
       logFile: opt(rest, '--log'),
+      legacySse, rateLimit,
     });
   } catch (err) { fail(`bad --upstream ${upstream}: ${err.message}`); }
   const host = opt(rest, '--host', '127.0.0.1');
   const address = await proxy.listen(Number(opt(rest, '--port', '8787')), host)
     .catch(err => fail(`could not listen on ${host}:${opt(rest, '--port', '8787')}: ${err.message}`));
-  console.error(`should-this-tool-call-run http-proxy: http://${host}:${address.port} -> ${upstream} (review: ${review})`);
+  console.error(`should-this-tool-call-run http-proxy: http://${host}:${address.port} -> ${upstream} (review: ${review}${legacySse ? ', legacy HTTP+SSE at /sse' : ''}${rateLimit ? `, rate limit ${rateLimit.maxCalls ?? 'per-tool'}/${Math.round(rateLimit.windowMs / 1000)}s` : ''})`);
   if (review === 'approve') console.error(`should-this-tool-call-run http-proxy: approval UI at http://127.0.0.1:${address.port}${proxy.approvalPath}`);
   if (host !== '127.0.0.1' && host !== '::1' && host !== 'localhost') {
     console.error('should-this-tool-call-run http-proxy: WARNING bound beyond loopback — anyone who can reach this port can call your MCP server through it. The approval page itself stays loopback-only.');

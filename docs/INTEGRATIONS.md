@@ -76,7 +76,11 @@ Options: `--review queue|block|allow` (default `queue`),
 `--log <file>` for a JSONL audit trail of every decision,
 `--approval-port <port>` to hold review calls for a human decision on
 a loopback approval page instead of only queueing them (see §3),
-`--approval-timeout <seconds>` (default 120; expiry denies).
+`--approval-timeout <seconds>` (default 120; expiry denies),
+`--rate-limit <calls>/<window-seconds>` and `--rate-limit-per-tool <n>`
+(opt-in sliding-window limits, see §3), `--no-redact` (secrets are
+redacted from the queue/audit/approval copies by default; the
+forwarded call is never altered).
 
 Everything that is not `tools/call` is forwarded verbatim — `initialize`,
 `tools/list`, notifications, string/numeric ids, upstream JSON-RPC
@@ -124,14 +128,75 @@ binding beyond loopback prints a warning — anyone who can reach the
 port can call your MCP server through it, though the approval page
 itself stays loopback-only), `--review approve|queue|block|allow`
 (default `approve`; `queue` holds review calls immediately like the
-stdio proxy), `--queue`, `--log`, `--policy` as above.
+stdio proxy), `--queue`, `--log`, `--policy` as above,
+`--rate-limit` / `--rate-limit-per-tool` / `--no-redact` as above.
 
-Honest limits: streamable HTTP only — the legacy HTTP+SSE transport
-with separate `/sse` + `/messages` endpoints is not supported. A batch
-mixing forwarded and locally blocked entries buffers and merges that
-one upstream reply instead of streaming it. Server-initiated messages
-on the GET stream pass through ungated (`tools/call` only travels
-client → server, the gated direction). No rate limits or redaction.
+### Legacy HTTP+SSE transport (`--legacy-sse`)
+
+For 2024-11-05 servers with separate `/sse` + `/messages` endpoints,
+point `--upstream` at the server base (or its full `/sse` URL) and add
+`--legacy-sse`; point the client at the proxy's `/sse`:
+
+```bash
+npx should-this-tool-call-run http-proxy --upstream http://127.0.0.1:3000 --legacy-sse --policy policy.json
+```
+
+The proxy opens the upstream stream, rewrites the `endpoint` event to
+point at itself (keeping the session id), gates every POSTed
+`tools/call` with the same policy/approval/rate-limit/redaction, and
+forwards allowed calls to the real upstream endpoint. Blocked,
+denied, and rate-limited calls are answered as `message` events on
+the client's SSE stream; everything else on the stream (server
+notifications and requests) relays verbatim. A POST naming no live
+session is refused with 404 rather than forwarded. The POST itself is
+answered 202 immediately — gating and any approval wait happen off
+the POST, in per-session order — so a denied call's answer arrives on
+the stream, not in the POST response.
+
+### Rate limits and redaction (both proxies)
+
+Rate limits are **off by default** so existing setups are unchanged.
+Opt in per proxy process (all sessions through one proxy share the
+limits, so rotating a session id does not evade them):
+
+```bash
+npx should-this-tool-call-run proxy --rate-limit 120/60 --rate-limit-per-tool 30 -- node my-mcp-server.js
+STCR_RATE_LIMIT=120/60 STCR_RATE_LIMIT_PER_TOOL=30 npx should-this-tool-call-run http-proxy --upstream http://127.0.0.1:3000/mcp
+```
+
+or in the policy file (CLI beats env beats policy):
+
+```json
+{ "rateLimit": { "windowSeconds": 60, "maxCalls": 120, "perToolMax": 30,
+                 "perTool": { "shell": 10, "read_file": null } } }
+```
+
+`maxCalls` caps all tools together, `perToolMax` caps each tool, and
+`perTool` overrides per tool (`null` = no per-tool cap, `0` = block
+the tool entirely). Only calls that would execute or wait for
+approval consume the window; an excess call is answered locally with
+a JSON-RPC error (`-32029`, with `retryAfterMs`) and audit-logged as
+`rate-limited` — it never reaches the server. A malformed limit fails
+at startup instead of silently meaning unlimited.
+
+Redaction is **on by default**: credential values (known token
+shapes, `Authorization` headers, sensitive field names like
+`apiKey`/`password`/`access_token`, URL credentials and query
+parameters, PEM blocks, JWTs) are masked as `[redacted]` in the audit
+log, the review queue, and the approval page payload. The forwarded
+call carries the client's arguments unmodified — redaction only shapes
+the copies a human or a log file sees. Placeholders (`<your-token>`,
+`${VAR}`) are left alone. Opt out with `--no-redact` or
+`"redact": false` in the policy if you really want raw arguments in
+your logs.
+
+Honest limits: a batch mixing forwarded and locally blocked entries
+buffers and merges that one upstream reply instead of streaming it.
+Server-initiated messages pass through ungated in both transports
+(`tools/call` only travels client → server, the gated direction).
+Rate limits are per proxy process, not shared across replicas, and
+redaction is pattern-based — a novel secret format under an innocent
+field name can still reach a log.
 
 ## 4. Claude Code PreToolUse hook
 
@@ -182,6 +247,9 @@ Exit code is non-zero on `block` (or on `review` with
   "blockTools": [],
   "reviewTools": ["shell"],
   "disabledRules": ["unknown-tool"],
-  "reviewAction": "queue"
+  "reviewAction": "queue",
+  "rateLimit": { "windowSeconds": 60, "maxCalls": 120, "perToolMax": 30,
+                 "perTool": { "shell": 10 } },
+  "redact": true
 }
 ```

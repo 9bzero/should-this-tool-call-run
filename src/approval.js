@@ -7,8 +7,12 @@
 // caller, and every route additionally requires a per-process random
 // token (printed to stderr at startup) plus a loopback peer address, so
 // other local processes and websites the user visits cannot approve
-// calls on their behalf. Zero dependencies.
+// calls on their behalf. Pending payloads are secret-redacted before
+// they are stored (redact.js): the page shows what will run, minus any
+// credential values; the approved call itself runs exactly as sent.
+// Zero dependencies.
 import crypto from 'node:crypto';
+import { redactValue } from './redact.js';
 
 export function createApprovalQueue({ timeoutMs = 120_000 } = {}) {
   const pending = new Map();
@@ -23,11 +27,13 @@ export function createApprovalQueue({ timeoutMs = 120_000 } = {}) {
     timeoutMs,
     get size() { return pending.size; },
     // Returns a promise for { outcome: 'approved'|'denied'|'timeout', id }.
-    request({ call, findings = [], decision = 'review' }) {
+    request({ call, findings = [], decision = 'review', redact = true }) {
       const id = `apr-${++seq}-${crypto.randomBytes(6).toString('hex')}`;
       return new Promise((resolve) => {
         const entry = {
-          id, call, findings, decision, resolve,
+          id, decision, resolve,
+          call: redact ? redactValue(call) : call,
+          findings: redact ? redactValue(findings) : findings,
           createdAt: new Date().toISOString(),
           expiresAt: Date.now() + timeoutMs,
           timer: setTimeout(() => settle(entry, 'timeout'), timeoutMs),
@@ -123,7 +129,8 @@ button{font:inherit;padding:.45rem 1.1rem;border-radius:.4rem;border:1px solid #
 <h1>Pending tool call approvals</h1>
 <p class="muted">Review-level calls from your agent are held here and are
 <strong>not executed</strong> until you approve. Unanswered requests are
-denied when their timer runs out.</p>
+denied when their timer runs out. Secret-looking values are shown as
+[redacted]; an approved call runs exactly as the agent sent it.</p>
 <div id="list"><p class="muted">Loading…</p></div>
 <script>
 const token = new URLSearchParams(location.search).get('token') || '';
