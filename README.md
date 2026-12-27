@@ -175,7 +175,10 @@ docker run --rm -v "$PWD:/scan:ro" should-this-tool-call-run mcp-config /scan/.m
 ```
 
 The image (`node:22-alpine`, unprivileged `node` user, CLI entrypoint) is
-built from source and not published to a registry yet. This repository
+built from source and not published to a registry yet. Honest status: the Dockerfile is covered by structural tests
+(5/5), but the image has not been live-built yet — no Docker was
+available in the build environment — so the first `docker build`
+is untested until someone runs it. This repository
 also ships a root `SKILL.md` for agent-skill directories and a prepared
 `server.json` for the official MCP Registry (the proxy mode is a real MCP
 stdio server); the listing itself still needs the npm version published
