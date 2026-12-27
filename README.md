@@ -1,6 +1,8 @@
 # Should this tool call run?
 
-**Your agent wants to run a tool. Should it?** Get an `allow / review / block` verdict with reasons and a safer alternative — offline in CI, live as an **MCP stdio proxy**, or as a **Claude Code PreToolUse hook**.
+[العربية](README.ar.md)
+
+**Your agent wants to run a tool. Should it?** Get an `allow / review / block` verdict with reasons and a safer alternative — offline in CI, as a **static MCP config audit**, live as an **MCP stdio proxy**, or as a **Claude Code PreToolUse hook**.
 
 ```bash
 npx should-this-tool-call-run check call.json
@@ -43,13 +45,35 @@ npx should-this-tool-call-run init mcp -- node my-mcp-server.js
 
 Full setup for MCP clients, Claude Code, and CI: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
+## Audit an MCP config before first run
+
+An `mcpServers` config is not a tool call — it declares code that will run
+as you, credentials it will hold, and endpoints it will talk to.
+`mcp-config` checks every declared server **statically, starting
+nothing**: fetch-and-run runners (`npx -y`, `uvx`, `docker run`),
+unpinned packages/images (`@latest`, no digest), credential names in
+`env` (disclosed by name, never echoed), API keys inside URLs, broad
+read/write flags, privileged containers, and plain-HTTP remotes. A
+loopback endpoint is disclosed as the intended local-server design, not
+blocked as SSRF; placeholder values (`<your-token>`, `${VAR}`, `****`)
+are recognized and never treated as live secrets. Every server gets a
+verdict plus its declared capability scope — even on `allow`, so silence
+never reads as safety. (`check` given a config file routes here too;
+an unsupported shape is declared explicitly, never "unknown tool".)
+
+```bash
+npx should-this-tool-call-run mcp-config .mcp.json
+npx should-this-tool-call-run init mcp -- node my-mcp-server.js > .mcp.json
+npx should-this-tool-call-run mcp-config .mcp.json --format markdown --fail-on review
+```
+
 ## Why
 
 Agents now hold shell, filesystem, browser, email, database, and payment tools. The dangerous moment is not the prompt — it is the tool call. This is a small, auditable policy firewall you can put in front of execution, in CI, or in a code review: zero dependencies, no network, no API key, deterministic rules you can read in one file.
 
-It understands OpenAI `tool_calls`, Anthropic `tool_use`, and MCP `tools/call` shapes, plus plain `{name, arguments}`.
+It understands OpenAI `tool_calls`, Anthropic `tool_use`, and MCP `tools/call` shapes, plus plain `{name, arguments}` — and `mcpServers`/`servers` config files through the static config audit above.
 
-## What it catches (75 rules)
+## What it catches (76 tool-call rules + 20 MCP-config rules)
 
 - Destructive shell: `rm -rf`, disk format, fork bombs, shutdown, history tampering
 - Secret access & exfiltration: `.env`, SSH keys, env dumps, webhook/DNS sinks, credential values in args
@@ -83,8 +107,9 @@ Exit code is non-zero on `block` (or on `review` with `--fail-on review`), so it
 
 | Check | Result |
 |---|---|
-| Rules | 75 (`npx should-this-tool-call-run rules`) |
-| Tests | 38 (`npm test`), incl. live proxy sessions against a fake MCP server (batches, upstream errors, server-initiated requests), hook exit codes, and `init` generation |
+| Rules | 76 tool-call + 20 MCP-config (`npx should-this-tool-call-run rules`) |
+| Tests | 51 (`npm test`), incl. live proxy sessions against a fake MCP server (batches, upstream errors, server-initiated requests), hook exit codes, `init` generation, and static MCP-config checks on synthetic configs |
+| MCP config sample | 27 public `mcpServers` examples from server documentation, re-checked statically: 7 allow / 20 review / 0 block; fetch-and-run + unpinned in 20/27, credential-name disclosure in 8/27, local endpoints disclosed (not SSRF-blocked) in 7/27, capability scope on 27/27. Documentation examples are placeholder-clean, so this measures false-positive behaviour and disclosure coverage, not malicious-config detection |
 | Benchmark (synthetic) | 260/260 template cases, see `benchmark/results.json` |
 | Benchmark (real-world-shaped) | 59/62 cases modelled on public sources, 21/21 benign controls allowed, see `benchmark/REALWORLD.md` |
 | Dependencies | 0 |
@@ -119,7 +144,7 @@ Static analysis cannot see intent or runtime state. The proxy covers stdio MCP s
 **Does it execute the call?** No. It only reads JSON.
 **Does it send data anywhere?** No network calls, no telemetry.
 **Can I disable a rule?** Yes: `"disabledRules": ["unknown-tool"]` in the policy.
-**Library use?** `import { evaluate } from 'should-this-tool-call-run'`.
+**Library use?** `import { evaluate, evaluateMcpConfig } from 'should-this-tool-call-run'`.
 
 ## License
 

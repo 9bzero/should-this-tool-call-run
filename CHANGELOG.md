@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.4.0
+- Static MCP config audit: new `mcp-config` command reads an
+  `mcpServers` (or `servers`) config and evaluates every declared
+  server without starting anything — command, args, env names, URL, and
+  headers — with a per-server `allow / review / block` verdict and the
+  declared capability scope shown even on `allow`. `check` given a
+  config file routes to the same audit; the library `evaluate()` now
+  returns an explicit `unsupported-input-shape` finding for config
+  input instead of a misleading "unknown tool". Unsupported entries
+  (unknown transport, neither command nor url, malformed args/env) are
+  declared per server.
+- 20 MCP-config rules: fetch-and-run runners (npx/uvx/bunx/pnpm dlx/
+  pipx/docker/deno/go, including wrapped inner commands), unpinned
+  packages and images (`@latest`, missing digest; mutable tag
+  disclosed), credential names in env/headers disclosed by name only,
+  literal credentials stored in config, credential values in args,
+  API keys embedded in URLs (query or userinfo, in the url field or
+  declared command), plain-HTTP remotes, broad read/write and admin
+  flags, privileged containers / docker.sock / host mounts,
+  shell-wrapped and inline-code servers, dangerous command patterns,
+  sensitive paths, root/home filesystem scope, disabled servers.
+  Loopback and `host.docker.internal` endpoints are disclosed as the
+  intended local-server design, not SSRF; private-LAN endpoints are
+  review; cloud metadata endpoints block. Placeholder values
+  (`<your-token>`, `${VAR}`, `****`, known-prefix + "your-") are
+  recognized everywhere and never treated as live secrets; findings
+  never echo credential values.
+- Tool-call engine: placeholder spans are stripped before rule
+  matching, so documentation examples no longer trip the live-secret
+  or file-overwrite rules. Rules: 75 → 76.
+- `init` now pins this package (`should-this-tool-call-run@0.4.0`) in
+  generated proxy/hook configs and notes pinning the wrapped server
+  and auditing the config with `mcp-config` before first use.
+- README.ar.md: concise Arabic README, linked from the main README.
+- Re-checked the same 27 public `mcpServers` documentation examples
+  used to find this gap, statically: previously 27/27 "unknown tool"
+  (manual conversion: 19 allow / 4 review / 4 block, 8 alerts of
+  which 5 false); now 7 allow / 20 review / 0 block with 64 findings
+  (41 medium pattern-presence, 23 info disclosures), capability
+  scope on 27/27, and the three false SSRF blocks gone.
+- Tests: 51. Benchmarks unchanged: 260/260 synthetic, 59/62
+  real-world-shaped with 21/21 benign controls.
+
 ## 0.3.0
 - `init` command: one-command setup for Claude Code (`.claude/settings.json`
   PreToolUse hook), Cursor (`.cursor/mcp.json`), and generic MCP clients

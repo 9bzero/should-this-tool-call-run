@@ -1,7 +1,7 @@
 {
   "name": "should-this-tool-call-run",
-  "version": "0.3.0",
-  "description": "Should this AI tool call run? Policy firewall for AI tool calls \u2014 offline check, live MCP stdio proxy, Claude Code hook. Destructive commands, secret access, SSRF, exfiltration, Arabic injection. Local-first, zero dependencies.",
+  "version": "0.4.0",
+  "description": "Should this AI tool call run? Policy firewall for AI tool calls — offline check, static MCP config audit, live MCP stdio proxy, Claude Code hook. Destructive commands, secret access, SSRF, exfiltration, Arabic injection. Local-first, zero dependencies.",
   "author": "s",
   "license": "MIT",
   "type": "module",
@@ -20,6 +20,7 @@
     "benchmark",
     "action.yml",
     "README.md",
+    "README.ar.md",
     "LICENSE",
     "CHANGELOG.md"
   ],

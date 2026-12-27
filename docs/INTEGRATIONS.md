@@ -1,6 +1,6 @@
 # Integrations
 
-Three ways to put should-this-tool-call-run in front of execution.
+Four ways to put should-this-tool-call-run in front of execution.
 All local, zero dependencies, no network.
 
 ## 0. One-command setup (`init`)
@@ -17,7 +17,29 @@ project file — `.claude/settings.json`, `.cursor/mcp.json`, or
 wrapped server command; the default wraps the filesystem MCP server as
 a placeholder you replace with your real server.
 
-## 1. MCP stdio proxy (live enforcement)
+## 1. Static MCP config audit (`mcp-config`)
+
+Before a client ever starts a server, check the config that declares it.
+Nothing is executed; every server in `mcpServers` (or `servers`) is
+evaluated from its command, args, env names, URL, and headers, and gets
+an `allow / review / block` verdict with its declared capability scope.
+
+```bash
+npx should-this-tool-call-run mcp-config .mcp.json
+npx should-this-tool-call-run mcp-config ~/.cursor/mcp.json --format markdown --fail-on review
+npx should-this-tool-call-run init mcp -- node my-mcp-server.js > .mcp.json
+npx should-this-tool-call-run mcp-config .mcp.json
+```
+
+It flags fetch-and-run runners and unpinned packages/images, discloses
+credential names in env (values are never echoed; placeholders such as
+`<your-token>` and `${VAR}` are recognized), catches API keys inside
+URLs and broad read/write flags, and treats loopback /
+`host.docker.internal` endpoints as the intended local-server design
+(disclosed, not SSRF-blocked) while still blocking cloud metadata
+endpoints. `check` given a config file routes here automatically.
+
+## 2. MCP stdio proxy (live enforcement)
 
 Wrap any stdio MCP server. The proxy forwards JSON-RPC verbatim except
 `tools/call`, which is evaluated first — with recent call history, so
@@ -38,7 +60,7 @@ server command:
   "mcpServers": {
     "filesystem": {
       "command": "npx",
-      "args": ["-y", "should-this-tool-call-run", "proxy",
+      "args": ["-y", "should-this-tool-call-run@0.4.0", "proxy",
                "--policy", "/home/me/policy.json",
                "--queue", "/home/me/review.jsonl",
                "--log", "/home/me/audit.jsonl",
@@ -65,7 +87,7 @@ review queue is a file, not an approval UI — a queued call is not
 executed and must be re-issued after a human approves it. Rules are
 heuristic; `allow` means no known pattern matched.
 
-## 2. Claude Code PreToolUse hook
+## 3. Claude Code PreToolUse hook
 
 Add to `.claude/settings.json` in your project (or `~/.claude/settings.json`):
 
@@ -92,7 +114,7 @@ block by default; `--review ask` instead emits Claude Code's
 and `--review allow` lets review calls through. Invalid hook input
 fails closed.
 
-## 3. CI / approval flows (offline check)
+## 4. CI / approval flows (offline check)
 
 ```bash
 npx should-this-tool-call-run check call.json --policy policy.json

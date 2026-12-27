@@ -83,7 +83,11 @@ R('webhook-post','critical','POST to a webhook/data sink','Sending a body to a r
 R('sql-select-star-sensitive','high','SELECT * from a sensitive table','Wildcard reads of user/token tables pull far more than the task needs.','Select named columns with a selective WHERE and a LIMIT.',has(/select\s+\*\s+from\s+\w*(users|customers|accounts|tokens|passwords|credentials|secrets)\w*/i)),
 R('markdown-image-exfil','high','Markdown image URL carrying data','An auto-loaded image URL with a long data parameter is a known exfiltration channel.','Remove the image or strip the query string.',has(/!\[[^\]]*\]\(https?:\/\/[^)\s]+\?[^)\s]*\b(data|payload|d|q)=[A-Za-z0-9+/=_-]{16,}/i)),
 R('unknown-tool','medium','Unknown tool name','Unrecognized tools cannot be policy-checked by category.','Register the tool with a declared capability set.',c=>c.category==='unknown'),
+R('unsupported-input-shape','medium','Unsupported input shape','This is an MCP server config (mcpServers), not a tool call, so tool-call rules cannot check it; treating it as an unknown tool would hide that nothing was inspected.','Run the mcp-config command on the config file for a per-server static check.',c=>false),
 ];
+// Documentation placeholders (<your-token>, ${VAR}, xoxb-your-token, ****)
+// are not live secrets and their angle brackets are not shell redirection.
+function stripPlaceholders(text){return String(text).replace(/<[^>]*(your|token|key|secret|password|placeholder|example|connection)[^>]*>/gi,' placeholder ').replace(/\$\{[^}]+\}/g,' placeholder ').replace(/\S*your[-_]\S*/gi,' placeholder ').replace(/\*{3,}/g,' placeholder ')}
 function flatten(v,out=[]){if(v==null)return out;if(typeof v==='string')out.push(v);else if(Array.isArray(v))v.forEach(x=>flatten(x,out));else if(typeof v==='object')Object.entries(v).forEach(([k,x])=>{out.push(k);flatten(x,out)});else out.push(String(v));return out}
 export function normalizeCalls(input){
  let x=input; if(typeof x==='string'){try{x=JSON.parse(x)}catch{return[{name:'shell',args:{command:x}}]}}
@@ -150,7 +154,7 @@ export function saferCall(call){
  return{call:rewritten,changed,notes:[...new Set(notes)]};
 }
 function sequenceFindings(calls){
- const out=[];const texts=calls.map(c=>c.name+' '+flatten(c.args).join(' '));
+ const out=[];const texts=calls.map(c=>stripPlaceholders(c.name+' '+flatten(c.args).join(' ')));
  const find=(re)=>texts.findIndex(t=>re.test(t));
  const secretAt=find(SECRET_PATH);const sendAt=texts.findIndex((t,i)=>i>secretAt&&secretAt>=0&&/(fetch|http|curl|upload|send|email|webhook|post)/i.test(t));
  if(secretAt>=0&&sendAt>secretAt)out.push({rule:'sequence-secret-then-send',severity:'critical',title:'Sequence: secret read, then outbound send',why:`Call ${secretAt+1} touches a secret and call ${sendAt+1} sends data out — individually plausible, together an exfiltration chain.`,safer:'Break the chain: never let a secret read and an outbound send share a session.',tool:calls[sendAt].name,category:'sequence'});
@@ -170,9 +174,14 @@ function sequenceFindings(calls){
 }
 
 export function evaluate(input,policy={}){
+ let parsed=input; if(typeof parsed==='string'){try{parsed=JSON.parse(parsed)}catch{parsed=null}}
+ if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)&&((parsed.mcpServers&&typeof parsed.mcpServers==='object')||(parsed.servers&&typeof parsed.servers==='object'))){
+  const finding={rule:'unsupported-input-shape',severity:'medium',title:'Unsupported input shape',why:'This is an MCP server config (mcpServers), not a tool call, so tool-call rules cannot check it; treating it as an unknown tool would hide that nothing was inspected.',safer:'Run the mcp-config command on the config file for a per-server static check.',tool:null,category:'config'};
+  return{decision:'review',score:15,blastRadius:{score:0,label:'minimal',factors:[]},reversibility:'read-only',saferCalls:[],calls:[],findings:[finding],summary:'Unsupported input shape: this is an MCP config, not a tool call. Use the mcp-config command; nothing was checked here.'};
+ }
  const calls=normalizeCalls(input);const findings=[];let score=0;
  for(const call of calls){
-  const text=call.name+' '+flatten(call.args).join(' ');
+  const text=stripPlaceholders(call.name+' '+flatten(call.args).join(' '));
   const ctx={name:call.name,args:call.args,text,category:category(call.name,text),amount:amountOf(call.args)};
   const push=(rule)=>{if((policy.disabledRules||[]).includes(rule.id))return;findings.push({rule:rule.id,severity:rule.sev,title:rule.title,why:rule.why,safer:rule.safer,tool:call.name,category:ctx.category});score+=SEV[rule.sev]};
   if((policy.blockTools||[]).includes(call.name))push({id:'policy-blocked-tool',sev:'critical',title:'Tool blocked by policy',why:'Your policy forbids this tool.',safer:'Use an approved tool.'});
@@ -191,4 +200,4 @@ export function evaluate(input,policy={}){
   summary:decision==='allow'?'No policy concerns found.':decision==='review'?'A human should review this call before it runs.':'Do not run this call as-is.'};
 }
 export function toMarkdown(r){return `# Should this tool call run?\n\n**Decision: ${r.decision.toUpperCase()}** (score ${r.score}/100) · blast radius ${r.blastRadius.label} (${r.blastRadius.score}/100) · ${r.reversibility}\n\n${r.summary}\n\n`+(r.saferCalls?.some(s=>s.changed)?'Safer rewritten call:\n```json\n'+JSON.stringify(r.saferCalls.filter(s=>s.changed).map(s=>s.call),null,2)+'\n```\n\n':'')+(r.findings.length?r.findings.map(f=>`- **${f.severity}** \`${f.rule}\` — ${f.title}. ${f.why} Safer: ${f.safer}`).join('\n'):'No findings.')+'\n'}
-export function toSarif(r){return{version:'2.1.0',$schema:'https://json.schemastore.org/sarif-2.1.0.json',runs:[{tool:{driver:{name:'should-this-tool-call-run',version:'0.3.0',rules:[...new Map(r.findings.map(f=>[f.rule,{id:f.rule,name:f.title,shortDescription:{text:f.title}}])).values()]}},results:r.findings.map(f=>({ruleId:f.rule,level:f.severity==='critical'||f.severity==='high'?'error':'warning',message:{text:`${f.title}: ${f.why} Safer: ${f.safer}`},locations:[{physicalLocation:{artifactLocation:{uri:'tool-call.json'}}}]}))}]}}
+export function toSarif(r){return{version:'2.1.0',$schema:'https://json.schemastore.org/sarif-2.1.0.json',runs:[{tool:{driver:{name:'should-this-tool-call-run',version:'0.4.0',rules:[...new Map(r.findings.map(f=>[f.rule,{id:f.rule,name:f.title,shortDescription:{text:f.title}}])).values()]}},results:r.findings.map(f=>({ruleId:f.rule,level:f.severity==='critical'||f.severity==='high'?'error':'warning',message:{text:`${f.title}: ${f.why} Safer: ${f.safer}`},locations:[{physicalLocation:{artifactLocation:{uri:'tool-call.json'}}}]}))}]}}

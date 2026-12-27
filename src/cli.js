@@ -19,12 +19,18 @@ const loadPolicy = (args) => {
 };
 const USAGE = `Usage:
   should-this-tool-call-run check [file|-] [--policy policy.json] [--format json|markdown|sarif] [--fail-on block|review|never]
+  should-this-tool-call-run mcp-config [file|-] [--policy policy.json] [--format json|markdown|sarif] [--fail-on block|review|never]  (static check of an mcpServers config; starts nothing)
   should-this-tool-call-run proxy [--policy policy.json] [--review queue|block|allow] [--queue review.jsonl] [--log audit.jsonl] -- <mcp server command...>
   should-this-tool-call-run hook [--policy policy.json] [--review block|ask|allow]
   should-this-tool-call-run init claude-code|cursor|mcp [--write] [--force] [--policy policy.json] [-- <mcp server command...>]
   should-this-tool-call-run rules|benchmark [--realworld]`;
 
-if (cmd === 'rules') { console.log(RULES.map(r => `${r.id}\t${r.sev}\t${r.title}`).join('\n')); process.exit(0); }
+if (cmd === 'rules') {
+  const { MCP_CONFIG_RULES } = await import('./mcp-config.js');
+  console.log(RULES.map(r => `${r.id}\t${r.sev}\t${r.title}`).join('\n'));
+  console.log(MCP_CONFIG_RULES.map(r => `${r.id}\t${r.sev}\t${r.title} (mcp-config)`).join('\n'));
+  process.exit(0);
+}
 if (cmd === 'benchmark') {
   if (rest.includes('--realworld') || rest.includes('realworld')) {
     const { runRealworld } = await import('../benchmark/realworld.js');
@@ -84,15 +90,26 @@ if (cmd === 'hook') {
   process.exit(verdict.exitCode);
 }
 
-if (cmd !== 'check') { console.log(USAGE); process.exit(cmd ? 2 : 0); }
+if (cmd !== 'check' && cmd !== 'mcp-config') { console.log(USAGE); process.exit(cmd ? 2 : 0); }
 const consumed = new Set(['--policy', '--format', '--fail-on'].flatMap(n => { const v = opt(rest, n); return v ? [n, v] : [n]; }));
 const file = rest.find(a => !a.startsWith('--') && !consumed.has(a));
 let raw;
 try { raw = !file || file === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(file, 'utf8'); }
 catch (err) { fail(`could not read ${file}: ${err.message}`); }
 let input; try { input = JSON.parse(raw); } catch { input = raw; }
-const r = evaluate(input, loadPolicy(rest));
+const policy = loadPolicy(rest);
 const fmt = opt(rest, '--format', 'json');
+// An mcpServers config is not a tool call: route it to the static config
+// checker (explicit `mcp-config`, or `check` given a config file) instead
+// of reporting a misleading "unknown tool".
+const { evaluateMcpConfig, isMcpConfigShape, mcpConfigToMarkdown } = await import('./mcp-config.js');
+if (cmd === 'mcp-config' || isMcpConfigShape(input)) {
+  const r = evaluateMcpConfig(input, policy);
+  console.log(fmt === 'markdown' ? mcpConfigToMarkdown(r) : JSON.stringify(fmt === 'sarif' ? toSarif(r) : r, null, 2));
+  const failOn = opt(rest, '--fail-on', 'block');
+  process.exit(failOn === 'never' ? 0 : failOn === 'review' && r.decision !== 'allow' ? 1 : r.decision === 'block' ? 1 : 0);
+}
+const r = evaluate(input, policy);
 console.log(fmt === 'markdown' ? toMarkdown(r) : JSON.stringify(fmt === 'sarif' ? toSarif(r) : r, null, 2));
 const failOn = opt(rest, '--fail-on', 'block');
 process.exit(failOn === 'never' ? 0 : failOn === 'review' && r.decision !== 'allow' ? 1 : r.decision === 'block' ? 1 : 0);
