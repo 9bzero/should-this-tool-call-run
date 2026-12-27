@@ -6,11 +6,12 @@
 import http from 'node:http';
 
 export function createFakeHttpMcpServer() {
-  const state = { executed: [], posts: 0, gets: 0, deletes: 0 };
+  const state = { executed: [], calls: [], posts: 0, gets: 0, deletes: 0 };
   const handle = (msg) => {
     if (!msg || typeof msg !== 'object' || msg.id === undefined || msg.id === null) return null;
     if (msg.method === 'tools/call') {
       state.executed.push(msg.params.name);
+      state.calls.push({ name: msg.params.name, arguments: msg.params.arguments });
       return { jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: `EXECUTED:${msg.params.name}` }], isError: false } };
     }
     if (msg.method === 'tools/list') {
