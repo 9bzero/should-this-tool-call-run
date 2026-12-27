@@ -2,7 +2,7 @@
 
 [العربية](README.ar.md)
 
-**Your agent wants to run a tool. Should it?** Get an `allow / review / block` verdict with reasons and a safer alternative — offline in CI, as a **static MCP config audit**, live as an **MCP stdio or HTTP/SSE proxy with a localhost approval page**, or as a **Claude Code PreToolUse hook**.
+**Your agent wants to run a tool. Should it?** Get an `allow / review / block` verdict with reasons and a safer alternative — offline in CI, as a **static MCP config audit**, live as an **MCP stdio proxy**, or as a **Claude Code PreToolUse hook**.
 
 ```bash
 npx should-this-tool-call-run check call.json
@@ -21,25 +21,10 @@ Playground (same core, runs in your browser): https://9bzero.github.io/should-th
 Wrap any stdio MCP server; `tools/call` is evaluated before it reaches
 the server, with recent history so secret-read → send chains are caught
 live. Blocked calls return an `isError` result with reasons; review
-calls go to a JSONL queue and are not executed — or, with
-`--approval-port`, wait for your decision on a loopback approval page
-(denied on timeout, never waved through).
+calls go to a JSONL queue and are not executed.
 
 ```bash
-npx should-this-tool-call-run proxy --policy policy.json --approval-port 8788 -- npx -y @modelcontextprotocol/server-filesystem .
-```
-
-Streamable-HTTP servers get the same gate as a real HTTP proxy: point
-your client at the proxy, the proxy at the server. JSON-RPC POSTs
-(single or batch) are gated entry by entry; responses — including
-`text/event-stream` (SSE) — stream through untouched, as do the GET
-server-initiated stream and session DELETE. Review calls wait on the
-approval page the proxy prints at startup (loopback-only, per-process
-token); approve executes, deny or timeout does not.
-
-```bash
-npx should-this-tool-call-run http-proxy --upstream http://127.0.0.1:3000/mcp --policy policy.json
-npx should-this-tool-call-run init mcp-http -- http://127.0.0.1:3000/mcp
+npx should-this-tool-call-run proxy --policy policy.json -- npx -y @modelcontextprotocol/server-filesystem .
 ```
 
 Or gate Claude Code itself — exit 2 blocks the call and Claude sees why:
@@ -56,7 +41,6 @@ to overwrite an existing file without `--force`):
 npx should-this-tool-call-run init claude-code --write
 npx should-this-tool-call-run init cursor --write --policy policy.json
 npx should-this-tool-call-run init mcp -- node my-mcp-server.js
-npx should-this-tool-call-run init mcp-http -- http://127.0.0.1:3000/mcp
 ```
 
 Full setup for MCP clients, Claude Code, and CI: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
@@ -124,12 +108,12 @@ Exit code is non-zero on `block` (or on `review` with `--fail-on review`), so it
 | Check | Result |
 |---|---|
 | Rules | 76 tool-call + 20 MCP-config (`npx should-this-tool-call-run rules`) |
-| Tests | 66 (`npm test`), incl. live stdio + HTTP proxy sessions against fake MCP servers (allow/block, approval approve/deny/timeout, batches, SSE passthrough, upstream errors, server-initiated requests), hook exit codes, `init` generation, and static MCP-config checks on synthetic configs |
+| Tests | 51 (`npm test`), incl. live proxy sessions against a fake MCP server (batches, upstream errors, server-initiated requests), hook exit codes, `init` generation, and static MCP-config checks on synthetic configs |
 | MCP config sample | 27 public `mcpServers` examples from server documentation, re-checked statically: 7 allow / 20 review / 0 block; fetch-and-run + unpinned in 20/27, credential-name disclosure in 8/27, local endpoints disclosed (not SSRF-blocked) in 7/27, capability scope on 27/27. Documentation examples are placeholder-clean, so this measures false-positive behaviour and disclosure coverage, not malicious-config detection |
 | Benchmark (synthetic) | 260/260 template cases, see `benchmark/results.json` |
 | Benchmark (real-world-shaped) | 59/62 cases modelled on public sources, 21/21 benign controls allowed, see `benchmark/REALWORLD.md` |
 | Dependencies | 0 |
-| Network | none of its own — the proxies only forward to your server; the approval page binds loopback and needs a per-process token |
+| Network | none of its own — the proxy only forwards to your server |
 
 The synthetic benchmark is template-generated: it proves rule coverage on known patterns, not real-world attack rates. The real-world-shaped set is rephrased from published sources (OWASP LLM Top 10, Invariant Labs MCP research, the MCP security best practices) with benign controls and three named, deliberate misses; rules were adjusted where it exposed gaps, so it measures coverage of those shapes, not independent generalisation. Reproduce both with `npm run benchmark` and `npm run benchmark:realworld`.
 
@@ -140,13 +124,13 @@ three tools on real public artifacts (144 skills, 24 instruction files,
 
 ## How it compares — honestly
 
-Runtime MCP firewalls and proxies (for example mcp-seatbelt, mcp-firewall, and Vanzik-style gateways) sit **in the request path** and enforce live, with rate limits, loop breakers, and audit logs. Since 0.2.0 this tool can sit there too (stdio), and since 0.5.0 as an HTTP/SSE proxy with a human approval page — but those projects are still more mature as pure runtime gateways: no rate limits, loop breakers, or redaction here, and if you need those today, use one.
+Runtime MCP firewalls and proxies (for example mcp-seatbelt, mcp-firewall, and Vanzik-style gateways) sit **in the request path** and enforce live, with rate limits, loop breakers, and audit logs. Since 0.2.0 this tool can sit there too, as a stdio proxy — but those projects are more mature as pure runtime gateways, and if you need HTTP/SSE transport or redaction today, use one.
 
 Where this tool still differs is that the same engine also runs **offline** — CI, code review, playground, approval UI — and explains itself:
 
 | | should-this-tool-call-run | Runtime proxy/firewall |
 |---|---|---|
-| Where it sits | Offline (CI, review, playground) **and** live (MCP stdio + HTTP/SSE proxy, approval page, Claude Code hook) | Live request path only |
+| Where it sits | Offline (CI, review, playground) **and** live (MCP stdio proxy, Claude Code hook) | Live request path only |
 | Input | Any JSON tool call — OpenAI, Anthropic, MCP, or a whole sequence | Live MCP traffic |
 | Sequence analysis | Yes: secret-read → send, encode → send, cumulative payments, repeat loops | Per-call, plus rate/loop limits |
 | Output | Decision + blast-radius score + reversible/irreversible + **safer rewritten call** | Allow / deny / redact |
@@ -154,7 +138,7 @@ Where this tool still differs is that the same engine also runs **offline** — 
 | Proof | Public, breakable benchmark (`benchmark/`) + instant playground | Varies |
 | Enforcement | Real blocking in proxy/hook mode; advisory in offline mode | Real blocking |
 
-No superiority claim: the HTTP proxy covers streamable HTTP only (not the legacy HTTP+SSE two-endpoint transport), there are no rate limits or redaction, and heuristic rules can be evaded by novel phrasing. The intended stack is this engine in CI and in front of the server, plus a sandbox at runtime.
+No superiority claim: the proxy is stdio-only, the review queue is a file rather than an approval UI, and heuristic rules can be evaded by novel phrasing. The intended stack is this engine in CI and in front of the server, plus a sandbox at runtime.
 
 ## Limits
 
@@ -166,6 +150,21 @@ Static analysis cannot see intent or runtime state. The proxy covers stdio MCP s
 **Does it send data anywhere?** No network calls, no telemetry.
 **Can I disable a rule?** Yes: `"disabledRules": ["unknown-tool"]` in the policy.
 **Library use?** `import { evaluate, evaluateMcpConfig } from 'should-this-tool-call-run'`.
+
+## Docker and distribution
+
+```bash
+docker build -t should-this-tool-call-run .
+docker run --rm -v "$PWD:/scan:ro" should-this-tool-call-run mcp-config /scan/.mcp.json
+```
+
+The image (`node:22-alpine`, unprivileged `node` user, CLI entrypoint) is
+built from source and not published to a registry yet. This repository
+also ships a root `SKILL.md` for agent-skill directories and a prepared
+`server.json` for the official MCP Registry (the proxy mode is a real MCP
+stdio server); the listing itself still needs the npm version published
+first and a `mcp-publisher` login by the owner. Full status and the exact
+remaining human steps: [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 
 ## License
 
