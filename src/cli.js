@@ -20,9 +20,10 @@ const loadPolicy = (args) => {
 const USAGE = `Usage:
   should-this-tool-call-run check [file|-] [--policy policy.json] [--format json|markdown|sarif] [--fail-on block|review|never]
   should-this-tool-call-run mcp-config [file|-] [--policy policy.json] [--format json|markdown|sarif] [--fail-on block|review|never]  (static check of an mcpServers config; starts nothing)
-  should-this-tool-call-run proxy [--policy policy.json] [--review queue|block|allow] [--queue review.jsonl] [--log audit.jsonl] -- <mcp server command...>
+  should-this-tool-call-run proxy [--policy policy.json] [--review queue|block|allow] [--queue review.jsonl] [--log audit.jsonl] [--approval-port 8788] [--approval-timeout 120] -- <mcp server command...>
+  should-this-tool-call-run http-proxy --upstream http://127.0.0.1:3000/mcp [--port 8787] [--host 127.0.0.1] [--policy policy.json] [--review approve|queue|block|allow] [--approval-timeout 120] [--queue review.jsonl] [--log audit.jsonl]
   should-this-tool-call-run hook [--policy policy.json] [--review block|ask|allow]
-  should-this-tool-call-run init claude-code|cursor|mcp [--write] [--force] [--policy policy.json] [-- <mcp server command...>]
+  should-this-tool-call-run init claude-code|cursor|mcp|mcp-http [--write] [--force] [--policy policy.json] [-- <mcp server command...>]
   should-this-tool-call-run rules|benchmark [--realworld]`;
 
 if (cmd === 'rules') {
@@ -75,11 +76,49 @@ if (cmd === 'proxy') {
   const serverCmd = sep >= 0 ? rest.slice(sep + 1) : [];
   if (!serverCmd.length) { console.error(USAGE); process.exit(2); }
   const { runProxy } = await import('./proxy.js');
+  const approvalPort = opt(own, '--approval-port');
   process.exit(await runProxy({
     command: serverCmd[0], args: serverCmd.slice(1), policy: loadPolicy(own),
     queueFile: opt(own, '--queue', 'should-this-tool-call-run.review.jsonl'),
     logFile: opt(own, '--log'),
+    approvalPort: approvalPort === undefined ? undefined : Number(approvalPort),
+    approvalTimeoutMs: Number(opt(own, '--approval-timeout', '120')) * 1000,
   }));
+}
+
+if (cmd === 'http-proxy') {
+  const upstream = opt(rest, '--upstream');
+  if (!upstream) { console.error('http-proxy needs --upstream <url of your MCP server>\n' + USAGE); process.exit(2); }
+  const policy = loadPolicy(rest);
+  // approve (default): review calls wait on the loopback approval page.
+  // queue: held immediately like the stdio proxy, no page wait.
+  const review = policy.reviewAction ?? 'approve';
+  if (!['approve', 'queue', 'block', 'allow'].includes(review)) fail(`--review must be approve|queue|block|allow, got ${review}`);
+  if (review === 'approve' || review === 'queue') delete policy.reviewAction;
+  const { createHttpProxy } = await import('./http-proxy.js');
+  let proxy;
+  try {
+    proxy = createHttpProxy({
+      upstream, policy, approvalUi: review === 'approve',
+      approvalTimeoutMs: Number(opt(rest, '--approval-timeout', '120')) * 1000,
+      queueFile: opt(rest, '--queue', 'should-this-tool-call-run.review.jsonl'),
+      logFile: opt(rest, '--log'),
+    });
+  } catch (err) { fail(`bad --upstream ${upstream}: ${err.message}`); }
+  const host = opt(rest, '--host', '127.0.0.1');
+  const address = await proxy.listen(Number(opt(rest, '--port', '8787')), host)
+    .catch(err => fail(`could not listen on ${host}:${opt(rest, '--port', '8787')}: ${err.message}`));
+  console.error(`should-this-tool-call-run http-proxy: http://${host}:${address.port} -> ${upstream} (review: ${review})`);
+  if (review === 'approve') console.error(`should-this-tool-call-run http-proxy: approval UI at http://127.0.0.1:${address.port}${proxy.approvalPath}`);
+  if (host !== '127.0.0.1' && host !== '::1' && host !== 'localhost') {
+    console.error('should-this-tool-call-run http-proxy: WARNING bound beyond loopback — anyone who can reach this port can call your MCP server through it. The approval page itself stays loopback-only.');
+  }
+  await new Promise((resolve) => {
+    process.once('SIGINT', resolve);
+    process.once('SIGTERM', resolve);
+  });
+  await proxy.close();
+  process.exit(0);
 }
 
 if (cmd === 'hook') {

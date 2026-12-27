@@ -4,10 +4,10 @@
 // and refuses to overwrite an existing one unless --force is given.
 
 const DEFAULT_SERVER = ['npx', '-y', '@modelcontextprotocol/server-filesystem', '.'];
-export const INIT_TARGETS = ['claude-code', 'cursor', 'mcp'];
+export const INIT_TARGETS = ['claude-code', 'cursor', 'mcp', 'mcp-http'];
 
 function proxyArgs({ policy, server }) {
-  const args = ['-y', 'should-this-tool-call-run@0.4.0', 'proxy'];
+  const args = ['-y', 'should-this-tool-call-run@0.5.0', 'proxy'];
   if (policy) args.push('--policy', policy);
   args.push('--queue', 'should-this-tool-call-run.review.jsonl', '--log', 'should-this-tool-call-run.audit.jsonl');
   args.push('--', ...server);
@@ -16,7 +16,7 @@ function proxyArgs({ policy, server }) {
 
 export function generateInit(target, { policy, server = DEFAULT_SERVER } = {}) {
   if (target === 'claude-code') {
-    const command = 'npx -y should-this-tool-call-run@0.4.0 hook --review ask' + (policy ? ` --policy ${policy}` : '');
+    const command = 'npx -y should-this-tool-call-run@0.5.0 hook --review ask' + (policy ? ` --policy ${policy}` : '');
     return {
       path: '.claude/settings.json',
       config: {
@@ -51,6 +51,24 @@ export function generateInit(target, { policy, server = DEFAULT_SERVER } = {}) {
         target === 'cursor'
           ? 'Restart Cursor (or toggle the server in Customize > MCPs) after writing the file.'
           : 'Point your MCP client at this file, or copy the mcpServers entry into its existing config.',
+      ],
+    };
+  }
+  if (target === 'mcp-http') {
+    // The client talks to the local HTTP proxy; the proxy talks to the
+    // real streamable-HTTP server and gates tools/call on the way.
+    const upstream = server ? server.join(' ') : 'http://127.0.0.1:3000/mcp';
+    return {
+      path: '.mcp.json',
+      config: {
+        mcpServers: {
+          'example-http-gated': { type: 'http', url: 'http://127.0.0.1:8787/mcp' },
+        },
+      },
+      notes: [
+        `Start the proxy first: npx -y should-this-tool-call-run@0.5.0 http-proxy --upstream ${upstream}${policy ? ` --policy ${policy}` : ''}`,
+        'Review-level calls wait on the loopback approval page the proxy prints at startup (denied on timeout); blocked calls never reach the server.',
+        'Replace the upstream URL with your real MCP server; keep the client pointed at 127.0.0.1:8787 so every call passes the gate.',
       ],
     };
   }

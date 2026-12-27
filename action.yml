@@ -7,5 +7,5 @@ inputs:
 runs:
   using: composite
   steps:
-    - run: npx -y should-this-tool-call-run@0.4.0 check "${{ inputs.file }}" --fail-on block
+    - run: npx -y should-this-tool-call-run@0.5.0 check "${{ inputs.file }}" --fail-on block
       shell: bash

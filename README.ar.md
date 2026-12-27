@@ -4,7 +4,7 @@
 
 وكيلك يريد تشغيل أداة — هل تسمح؟ هذه الأداة تعطي حكمًا
 `allow / review / block` مع الأسباب وبديل أكثر أمانًا: فحصًا دون اتصال
-في CI، وتدقيقًا ثابتًا لإعدادات MCP، ووكيل MCP حيًا عبر stdio، وخطاف
+في CI، وتدقيقًا ثابتًا لإعدادات MCP، ووكيل MCP حيًا عبر stdio وHTTP/SSE مع صفحة موافقة محلية، وخطاف
 Claude Code قبل تنفيذ الأداة. محلية أولًا، بلا تبعيات، وبلا شبكة من
 عندها.
 
@@ -41,10 +41,18 @@ npx should-this-tool-call-run mcp-config .mcp.json --format markdown --fail-on r
 نتيجة خطأ بالأسباب، والمحتاج مراجعة يدخل قائمة JSONL ولا يُنفَّذ:
 
 ```bash
-npx should-this-tool-call-run proxy --policy policy.json -- npx -y @modelcontextprotocol/server-filesystem .
+npx should-this-tool-call-run proxy --policy policy.json --approval-port 8788 -- npx -y @modelcontextprotocol/server-filesystem .
+npx should-this-tool-call-run http-proxy --upstream http://127.0.0.1:3000/mcp --policy policy.json
 npx should-this-tool-call-run init claude-code --write
 npx should-this-tool-call-run init cursor --write --policy policy.json
+npx should-this-tool-call-run init mcp-http -- http://127.0.0.1:3000/mcp
 ```
+
+لخوادم MCP عبر HTTP: وجّه عميلك إلى الوكيل المحلي وهو يوجّه إلى
+الخادم؛ يُقيَّم كل `tools/call` قبل التمرير، وردود SSE تمر كما هي،
+والمحتاج مراجعة ينتظر قرارك في صفحة موافقة على `127.0.0.1` فقط
+(برمز لكل تشغيل) — الموافقة تُنفّذ، والرفض أو انتهاء المهلة لا
+يُنفّذ.
 
 التفاصيل الكاملة: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 

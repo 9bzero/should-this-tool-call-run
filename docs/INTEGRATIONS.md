@@ -1,12 +1,12 @@
 # Integrations
 
-Four ways to put should-this-tool-call-run in front of execution.
-All local, zero dependencies, no network.
+Five ways to put should-this-tool-call-run in front of execution.
+All local, zero dependencies, no network of its own.
 
 ## 0. One-command setup (`init`)
 
 ```bash
-npx should-this-tool-call-run init claude-code|cursor|mcp [--write] [--force] [--policy policy.json] [-- <mcp server command...>]
+npx should-this-tool-call-run init claude-code|cursor|mcp|mcp-http [--write] [--force] [--policy policy.json] [-- <mcp server command...>]
 ```
 
 Without `--write` it prints the config as JSON (notes go to stderr, so
@@ -60,7 +60,7 @@ server command:
   "mcpServers": {
     "filesystem": {
       "command": "npx",
-      "args": ["-y", "should-this-tool-call-run@0.4.0", "proxy",
+      "args": ["-y", "should-this-tool-call-run@0.5.0", "proxy",
                "--policy", "/home/me/policy.json",
                "--queue", "/home/me/review.jsonl",
                "--log", "/home/me/audit.jsonl",
@@ -73,7 +73,10 @@ server command:
 
 Options: `--review queue|block|allow` (default `queue`),
 `--queue <file>` (default `should-this-tool-call-run.review.jsonl`),
-`--log <file>` for a JSONL audit trail of every decision.
+`--log <file>` for a JSONL audit trail of every decision,
+`--approval-port <port>` to hold review calls for a human decision on
+a loopback approval page instead of only queueing them (see §3),
+`--approval-timeout <seconds>` (default 120; expiry denies).
 
 Everything that is not `tools/call` is forwarded verbatim — `initialize`,
 `tools/list`, notifications, string/numeric ids, upstream JSON-RPC
@@ -82,12 +85,55 @@ JSON-RPC batches are gated entry by entry rather than forwarded whole,
 and a non-JSON line from the client is dropped with a stderr note
 instead of corrupting the server's stream.
 
-Honest limits: stdio transport only (no HTTP/SSE servers yet), the
-review queue is a file, not an approval UI — a queued call is not
-executed and must be re-issued after a human approves it. Rules are
-heuristic; `allow` means no known pattern matched.
+Honest limits: without `--approval-port` the review queue is a file —
+a queued call is not executed and must be re-issued after a human
+approves it. Rules are heuristic; `allow` means no known pattern
+matched.
 
-## 3. Claude Code PreToolUse hook
+## 3. MCP HTTP/SSE proxy + approval page (live enforcement)
+
+For streamable-HTTP MCP servers, run the proxy in front of the server
+and point your client at the proxy:
+
+```bash
+npx should-this-tool-call-run http-proxy --upstream http://127.0.0.1:3000/mcp --policy policy.json
+npx should-this-tool-call-run init mcp-http -- http://127.0.0.1:3000/mcp   # client config for 127.0.0.1:8787
+```
+
+JSON-RPC POSTs (single message or batch) are gated entry by entry with
+the same policy and per-session sequence history as the stdio proxy.
+Blocked calls return an `isError` result and never reach the server.
+Everything else streams through untouched: JSON and
+`text/event-stream` (SSE) responses with interleaved server
+notifications, the GET server-initiated stream, session DELETE,
+`mcp-session-id` and authorization headers, and upstream HTTP errors.
+An unreachable upstream returns a 502 JSON-RPC error per forwarded id;
+a non-JSON POST body is rejected with 400 rather than forwarded.
+
+Review-level calls wait on the approval page printed at startup
+(`http://127.0.0.1:8787/__stcr/approvals?token=…`): pending calls with
+their arguments and findings, Approve / Deny buttons, and a countdown
+— no answer within `--approval-timeout` seconds (default 120) denies
+the call. The page is loopback-only and every route requires the
+per-process token, so other local processes and websites you visit
+cannot approve on your behalf; the stdio proxy serves the same page
+with `--approval-port <port>`.
+
+Options: `--port` (default 8787), `--host` (default `127.0.0.1`;
+binding beyond loopback prints a warning — anyone who can reach the
+port can call your MCP server through it, though the approval page
+itself stays loopback-only), `--review approve|queue|block|allow`
+(default `approve`; `queue` holds review calls immediately like the
+stdio proxy), `--queue`, `--log`, `--policy` as above.
+
+Honest limits: streamable HTTP only — the legacy HTTP+SSE transport
+with separate `/sse` + `/messages` endpoints is not supported. A batch
+mixing forwarded and locally blocked entries buffers and merges that
+one upstream reply instead of streaming it. Server-initiated messages
+on the GET stream pass through ungated (`tools/call` only travels
+client → server, the gated direction). No rate limits or redaction.
+
+## 4. Claude Code PreToolUse hook
 
 Add to `.claude/settings.json` in your project (or `~/.claude/settings.json`):
 
@@ -114,7 +160,7 @@ block by default; `--review ask` instead emits Claude Code's
 and `--review allow` lets review calls through. Invalid hook input
 fails closed.
 
-## 4. CI / approval flows (offline check)
+## 5. CI / approval flows (offline check)
 
 ```bash
 npx should-this-tool-call-run check call.json --policy policy.json
