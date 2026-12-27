@@ -4,7 +4,7 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: 9bzero/should-this-tool-call-run@v0.3.0
         with:
           file: examples/blocked.json
