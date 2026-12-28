@@ -118,9 +118,13 @@ export function runProxy({ command, args = [], policy = {}, queueFile, logFile, 
   const history = [];
   // Queue/audit writes must never crash the proxy mid-session: a full disk
   // or bad path degrades to a stderr note, enforcement still applies.
+  // Writes to a stream whose other end may already be gone. A failed
+  // write here means the client or server left; there is nobody left
+  // to report it to, so it is dropped rather than crashing the proxy.
+  const writeQuiet = (stream, text) => { try { stream.write(text); } catch { /* peer gone */ } };
   const appendJsonl = (file, entry) => {
     try { fs.appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n'); }
-    catch (err) { try { errorOutput.write(`should-this-tool-call-run proxy: could not write ${file}: ${err.message}\n`); } catch {} }
+    catch (err) { writeQuiet(errorOutput, `should-this-tool-call-run proxy: could not write ${file}: ${err.message}\n`); }
   };
   const audit = (entry) => { if (logFile) appendJsonl(logFile, entry); };
 
@@ -129,7 +133,7 @@ export function runProxy({ command, args = [], policy = {}, queueFile, logFile, 
   // exit code 1 on CI while passing locally.
   child.stdin.on('error', () => {});
   if (output.on) output.on('error', () => {});
-  const toServer = (line) => { if (child.stdin.writable) { try { child.stdin.write(line + '\n'); } catch {} } };
+  const toServer = (line) => { if (child.stdin.writable) writeQuiet(child.stdin, line + '\n'); };
 
   // Optional approval UI: with --approval-port, review calls wait for a
   // human decision on a loopback page instead of being held immediately.
@@ -144,10 +148,10 @@ export function runProxy({ command, args = [], policy = {}, queueFile, logFile, 
       }
     });
     approvalServer.on('error', (err) => {
-      try { errorOutput.write(`should-this-tool-call-run proxy: approval UI failed: ${err.message}; review calls will be denied on timeout\n`); } catch {}
+      writeQuiet(errorOutput, `should-this-tool-call-run proxy: approval UI failed: ${err.message}; review calls will be denied on timeout\n`);
     });
     approvalServer.listen(approvalPort, '127.0.0.1', () => {
-      try { errorOutput.write(`should-this-tool-call-run proxy: approval UI at http://127.0.0.1:${approvalServer.address().port}/__stcr/approvals?token=${token}\n`); } catch {}
+      writeQuiet(errorOutput, `should-this-tool-call-run proxy: approval UI at http://127.0.0.1:${approvalServer.address().port}/__stcr/approvals?token=${token}\n`);
     });
   }
 
@@ -158,7 +162,7 @@ export function runProxy({ command, args = [], policy = {}, queueFile, logFile, 
     const gated = await gate(msg, history);
     if (gated.forward !== undefined) return gated.forward;
     if (gated.response !== undefined) {
-      try { output.write(JSON.stringify(gated.response) + '\n'); } catch {}
+      writeQuiet(output, JSON.stringify(gated.response) + '\n');
     }
     return null;
   };
@@ -173,7 +177,7 @@ export function runProxy({ command, args = [], policy = {}, queueFile, logFile, 
       let msg;
       try { msg = JSON.parse(line); } catch {
         // Not JSON-RPC: forwarding garbage would corrupt the server's stream.
-        try { errorOutput.write('should-this-tool-call-run proxy: dropped a non-JSON line from the client\n'); } catch {}
+        writeQuiet(errorOutput, 'should-this-tool-call-run proxy: dropped a non-JSON line from the client\n');
         return;
       }
       if (Array.isArray(msg)) {
@@ -199,7 +203,7 @@ export function runProxy({ command, args = [], policy = {}, queueFile, logFile, 
   });
 
   const serverRl = readline.createInterface({ input: child.stdout });
-  serverRl.on('line', (line) => { try { output.write(line + '\n'); } catch {} });
+  serverRl.on('line', (line) => writeQuiet(output, line + '\n'));
 
   const onSignal = (sig) => { try { child.kill(sig); } catch {} };
   const onSigint = () => onSignal('SIGINT');
