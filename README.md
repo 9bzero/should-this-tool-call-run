@@ -202,3 +202,15 @@ remaining human steps: [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 ## License
 
 MIT
+
+## Maintainer notes
+
+The honest version: a proxy in front of a tool call is a seatbelt, not a
+driver. It catches the calls that look like the attacks I know how to
+describe, and the limits section lists what it cannot see. Rate limits are
+per process, decisions are pattern-based, and a determined paraphrase can
+still get through.
+
+I ship changes in small batches, a few days apart, each with tests. If a
+call you expected to be blocked was allowed, that example is worth more
+than a feature request — open an issue with it.
