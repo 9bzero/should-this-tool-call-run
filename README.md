@@ -16,6 +16,26 @@ Decision: BLOCK (score 100/100)
 
 Playground (same core, runs in your browser): https://9bzero.github.io/should-this-tool-call-run/
 
+## As an MCP server itself
+
+Launched with no command (or `serve`), the checker is a standalone MCP
+server over stdio with three read-only tools:
+
+- `check_tool_call` — allow / review / block for a call or sequence
+- `check_mcp_config` — static audit of an `mcpServers` config
+- `list_rules` — the rule sets, with severities
+
+```bash
+npx -y should-this-tool-call-run serve
+```
+
+There is no auth, and that is deliberate: stdio means the process only
+exists because your own client spawned it, it opens no port, and every
+tool is a pure check over its input — nothing is executed, fetched, or
+written. It is not a security guarantee on its own; if you ever put a
+network transport in front of it, that transport needs its own auth.
+For gating a real server's calls live, use the proxy below instead.
+
 ## Live enforcement
 
 Wrap any stdio MCP server; `tools/call` is evaluated before it reaches
@@ -179,6 +199,7 @@ Static analysis cannot see intent or runtime state. The HTTP proxy gates JSON-RP
 
 **Does it execute the call?** No. It only reads JSON.
 **Does it send data anywhere?** No network calls, no telemetry.
+**Why no auth on the MCP server mode?** It is local stdio only and read-only; see above. Auth belongs to whatever network transport you might add, and there is none here.
 **Can I disable a rule?** Yes: `"disabledRules": ["unknown-tool"]` in the policy.
 **Library use?** `import { evaluate, evaluateMcpConfig } from 'should-this-tool-call-run'`.
 

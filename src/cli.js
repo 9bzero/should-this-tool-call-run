@@ -37,9 +37,22 @@ const USAGE = `Usage:
   should-this-tool-call-run http-proxy --upstream http://127.0.0.1:3000/mcp [--legacy-sse] [--port 8787] [--host 127.0.0.1] [--policy policy.json] [--review approve|queue|block|allow] [--approval-timeout 120] [--queue review.jsonl] [--log audit.jsonl] [--rate-limit 120/60] [--rate-limit-per-tool 30] [--no-redact]
   should-this-tool-call-run hook [--policy policy.json] [--review block|ask|allow]
   should-this-tool-call-run init claude-code|cursor|mcp|mcp-http [--write] [--force] [--policy policy.json] [-- <mcp server command...>]
+  should-this-tool-call-run serve [--policy policy.json]  (standalone MCP server over stdio: check_tool_call, check_mcp_config, list_rules; also the default with no command)
   should-this-tool-call-run rules|benchmark [--realworld]`;
 
-if (cmd === 'rules') {
+// No command (how MCP clients and directories launch the package) or an
+// explicit `serve`: standalone MCP server over stdio. Local only, no
+// auth by design — see src/mcp-server.js for why that is safe here and
+// where it would stop being safe.
+if (!cmd || cmd === 'serve') {
+  const { runMcpServer } = await import('./mcp-server.js');
+  runMcpServer();
+  await new Promise((resolve) => process.stdin.once('end', resolve));
+  process.exit(0);
+} else if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
+  console.log(USAGE);
+  process.exit(0);
+} else if (cmd === 'rules') {
   const { MCP_CONFIG_RULES } = await import('./mcp-config.js');
   console.log(RULES.map(r => `${r.id}\t${r.sev}\t${r.title}`).join('\n'));
   console.log(MCP_CONFIG_RULES.map(r => `${r.id}\t${r.sev}\t${r.title} (mcp-config)`).join('\n'));

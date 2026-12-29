@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.9bzero/should-this-tool-call-run",
   "title": "Should this tool call run?",
-  "description": "Policy firewall proxy for MCP tool calls: allow, review, or block before execution.",
+  "description": "Read-only policy checks for MCP tool calls: check_tool_call, check_mcp_config, list_rules.",
   "version": "0.5.0",
   "websiteUrl": "https://9bzero.github.io/should-this-tool-call-run/",
   "repository": {
@@ -28,20 +28,8 @@
       "packageArguments": [
         {
           "type": "positional",
-          "value": "proxy",
-          "description": "Run as a live MCP stdio proxy in front of a downstream server."
-        },
-        {
-          "type": "positional",
-          "value": "--",
-          "description": "Separator before the downstream MCP server command."
-        },
-        {
-          "type": "positional",
-          "valueHint": "downstream_command",
-          "isRequired": true,
-          "isRepeated": true,
-          "description": "Downstream MCP server command and arguments, e.g. npx -y @modelcontextprotocol/server-filesystem ."
+          "value": "serve",
+          "description": "Standalone MCP server over stdio exposing check_tool_call, check_mcp_config and list_rules. For live enforcement use: proxy -- <downstream command>."
         }
       ]
     }

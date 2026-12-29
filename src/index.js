@@ -4,3 +4,4 @@ export {createHttpProxy} from './http-proxy.js';
 export {createApprovalQueue} from './approval.js';
 export {redactValue,redactString} from './redact.js';
 export {createRateLimiter,normalizeRateLimit,parseRateLimitSpec,resolveRateLimit} from './rate-limit.js';
+export {handleMessage,SERVER_TOOLS} from './mcp-server.js';

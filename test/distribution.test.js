@@ -40,7 +40,7 @@ test('package files ship the distribution surface', () => {
   for (const f of ['Dockerfile', 'SKILL.md']) assert.ok(pkg.files.includes(f), f);
 });
 
-test('server.json matches the package and the real proxy command', () => {
+test('server.json matches the package and the standalone serve command', () => {
   const server = JSON.parse(read('server.json'));
   assert.match(server.name, /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
   assert.ok(server.description.length >= 1 && server.description.length <= 100);
@@ -52,6 +52,6 @@ test('server.json matches the package and the real proxy command', () => {
   assert.equal(entry.identifier, pkg.name);
   assert.equal(entry.version, pkg.version);
   assert.equal(entry.transport.type, 'stdio');
-  assert.equal(entry.packageArguments[0].value, 'proxy');
+  assert.equal(entry.packageArguments[0].value, 'serve');
   assert.match(read('src/cli.js'), /proxy/);
 });

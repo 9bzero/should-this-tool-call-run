@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Standalone MCP server mode (`serve`, also the default with no
+  command): the checker exposes `check_tool_call`, `check_mcp_config`,
+  and `list_rules` over stdio, so clients and directories see real
+  tools via `tools/list` instead of meeting only the proxy. Local
+  stdio, no auth by design — read-only checks, no port, nothing
+  executed; a network transport in front of it would need its own
+  auth. `server.json` now launches this mode.
 - Rate limits (opt-in, both proxies): sliding-window caps on
   `tools/call` — global `maxCalls`, per-tool `perToolMax`, and
   per-tool overrides (`null` = uncapped, `0` = blocked) — via policy
