@@ -2,7 +2,7 @@
 
 [العربية](README.ar.md)
 
-[![mcprush](https://mcprush.com/badge/should-this-tool-call-run-mcp/shield.svg)](https://mcprush.com/to/should-this-tool-call-run-mcp?ref=badge)
+[![mcprush](https://mcprush.com/badge/should-this-tool-call-run-mcp/compact.svg)](https://mcprush.com/to/should-this-tool-call-run-mcp?ref=badge)
 
 **Your agent wants to run a tool. Should it?** Get an `allow / review / block` verdict with reasons and a safer alternative — offline in CI, as a **static MCP config audit**, live as an **MCP stdio or HTTP/SSE proxy with a localhost approval page**, or as a **Claude Code PreToolUse hook**.
 
