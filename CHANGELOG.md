@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Standalone MCP server mode (`serve`, also the default with no
   command): the checker exposes `check_tool_call`, `check_mcp_config`,

@@ -3,7 +3,7 @@
   "name": "io.github.9bzero/should-this-tool-call-run",
   "title": "Should this tool call run?",
   "description": "Read-only policy checks for MCP tool calls: check_tool_call, check_mcp_config, list_rules.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "websiteUrl": "https://9bzero.github.io/should-this-tool-call-run/",
   "repository": {
     "url": "https://github.com/9bzero/should-this-tool-call-run",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "should-this-tool-call-run",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
