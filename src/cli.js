@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { evaluate, toMarkdown, toSarif, RULES } from './core.js';
+import { VERSION } from './version.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = (args, n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
@@ -175,11 +176,11 @@ const fmt = opt(rest, '--format', 'json');
 const { evaluateMcpConfig, isMcpConfigShape, mcpConfigToMarkdown } = await import('./mcp-config.js');
 if (cmd === 'mcp-config' || isMcpConfigShape(input)) {
   const r = evaluateMcpConfig(input, policy);
-  console.log(fmt === 'markdown' ? mcpConfigToMarkdown(r) : JSON.stringify(fmt === 'sarif' ? toSarif(r) : r, null, 2));
+  console.log(fmt === 'markdown' ? mcpConfigToMarkdown(r) : JSON.stringify(fmt === 'sarif' ? toSarif(r, VERSION) : r, null, 2));
   const failOn = opt(rest, '--fail-on', 'block');
   process.exit(failOn === 'never' ? 0 : failOn === 'review' && r.decision !== 'allow' ? 1 : r.decision === 'block' ? 1 : 0);
 }
 const r = evaluate(input, policy);
-console.log(fmt === 'markdown' ? toMarkdown(r) : JSON.stringify(fmt === 'sarif' ? toSarif(r) : r, null, 2));
+console.log(fmt === 'markdown' ? toMarkdown(r) : JSON.stringify(fmt === 'sarif' ? toSarif(r, VERSION) : r, null, 2));
 const failOn = opt(rest, '--fail-on', 'block');
 process.exit(failOn === 'never' ? 0 : failOn === 'review' && r.decision !== 'allow' ? 1 : r.decision === 'block' ? 1 : 0);

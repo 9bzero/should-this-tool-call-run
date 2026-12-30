@@ -3,11 +3,14 @@
 // Printing is the default; --write creates the conventional project file
 // and refuses to overwrite an existing one unless --force is given.
 
+import { VERSION } from './version.js';
+
+const PIN = `should-this-tool-call-run@${VERSION}`;
 const DEFAULT_SERVER = ['npx', '-y', '@modelcontextprotocol/server-filesystem', '.'];
 export const INIT_TARGETS = ['claude-code', 'cursor', 'mcp', 'mcp-http'];
 
 function proxyArgs({ policy, server }) {
-  const args = ['-y', 'should-this-tool-call-run@0.5.0', 'proxy'];
+  const args = ['-y', PIN, 'proxy'];
   if (policy) args.push('--policy', policy);
   args.push('--queue', 'should-this-tool-call-run.review.jsonl', '--log', 'should-this-tool-call-run.audit.jsonl');
   args.push('--', ...server);
@@ -16,7 +19,7 @@ function proxyArgs({ policy, server }) {
 
 export function generateInit(target, { policy, server = DEFAULT_SERVER } = {}) {
   if (target === 'claude-code') {
-    const command = 'npx -y should-this-tool-call-run@0.5.0 hook --review ask' + (policy ? ` --policy ${policy}` : '');
+    const command = `npx -y ${PIN} hook --review ask` + (policy ? ` --policy ${policy}` : '');
     return {
       path: '.claude/settings.json',
       config: {
@@ -66,7 +69,7 @@ export function generateInit(target, { policy, server = DEFAULT_SERVER } = {}) {
         },
       },
       notes: [
-        `Start the proxy first: npx -y should-this-tool-call-run@0.5.0 http-proxy --upstream ${upstream}${policy ? ` --policy ${policy}` : ''}`,
+        `Start the proxy first: npx -y ${PIN} http-proxy --upstream ${upstream}${policy ? ` --policy ${policy}` : ''}`,
         'Review-level calls wait on the loopback approval page the proxy prints at startup (denied on timeout); blocked calls never reach the server.',
         'Replace the upstream URL with your real MCP server; keep the client pointed at 127.0.0.1:8787 so every call passes the gate.',
       ],

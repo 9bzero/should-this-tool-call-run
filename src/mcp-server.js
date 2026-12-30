@@ -12,6 +12,7 @@
 import readline from 'node:readline';
 import { evaluate, RULES } from './core.js';
 import { evaluateMcpConfig, MCP_CONFIG_RULES } from './mcp-config.js';
+import { VERSION } from './version.js';
 
 export const SERVER_TOOLS = [
   {
@@ -95,7 +96,7 @@ function callTool(name, args = {}) {
 
 // One JSON-RPC message in, one response object (or null for
 // notifications) out. Exported so tests can drive it without a process.
-export function handleMessage(msg, { version = '0.5.0' } = {}) {
+export function handleMessage(msg, { version = VERSION } = {}) {
   const reply = (result) => ({ jsonrpc: '2.0', id: msg.id, result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code, message } });
   if (!msg || typeof msg !== 'object' || typeof msg.method !== 'string') {

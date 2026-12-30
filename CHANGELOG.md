@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The version is read from package.json now instead of being hardcoded
+  in three places. 0.6.0 still called itself 0.5.0 in `serverInfo`, in
+  the SARIF driver, and in the configs `init` generates (which pinned
+  the old release). Noticed while checking the mcprush listing.
+
 ## 0.6.0
 
 - Standalone MCP server mode (`serve`, also the default with no

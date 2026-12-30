@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { handleMessage, SERVER_TOOLS } from '../src/mcp-server.js';
+import { readFileSync } from 'node:fs';
 
 test('initialize negotiates protocol and names the server', () => {
   const res = handleMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } });
   assert.equal(res.result.protocolVersion, '2025-03-26');
   assert.equal(res.result.serverInfo.name, 'should-this-tool-call-run');
+  // 0.6.0 shipped calling itself 0.5.0 here; keep it tied to package.json.
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(res.result.serverInfo.version, pkg.version);
   assert.deepEqual(res.result.capabilities, { tools: {} });
 });
 
