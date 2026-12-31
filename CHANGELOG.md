@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2
+
+- Fuller tool descriptions in serve mode: when to use each check,
+  what it returns, and what it does not prove. Directory listings
+  grade on these, and the short versions undersold the limits.
+
 ## 0.6.1
 
 - The three serve tools declare `idempotentHint: true` now. They are
