@@ -19,7 +19,7 @@ export const SERVER_TOOLS = [
     name: 'check_tool_call',
     title: 'Check a tool call',
     description:
-      'Evaluate one AI tool call (or a sequence) before it runs. Returns allow, review, or block with findings and a safer rewrite where one exists. Nothing is executed.',
+      'Use before executing a tool call you are not sure about: shell commands, file writes, network requests, payments. Evaluates one call or a sequence and returns allow, review, or block, the findings behind the verdict with severities, and a safer rewrite where one exists. Catches destructive commands, secret exfiltration, prompt-injection text and Arabic/BiDi tricks in arguments. Read-only: nothing is executed, fetched, or written. Not a sandbox and not proof a call is safe; a clean verdict means no known bad pattern matched.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -40,7 +40,7 @@ export const SERVER_TOOLS = [
     name: 'check_mcp_config',
     title: 'Check an MCP config',
     description:
-      'Statically audit an mcpServers config before first run: declared commands, capability scope, credential and network findings per server. Nothing is started.',
+      'Use when adding a new MCP server or reviewing an existing mcpServers config before trusting it. Statically audits each declared server: the command it would run, capability scope, embedded credentials, and network reach, with per-server findings and severities. Read-only: no server is started and nothing is executed. It reads the config you pass in; it does not fetch or inspect the servers themselves.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -57,7 +57,8 @@ export const SERVER_TOOLS = [
   {
     name: 'list_rules',
     title: 'List the rules',
-    description: 'List the tool-call and MCP-config rules this checker applies, with severities.',
+    description:
+      'Use to see exactly what the checker can and cannot catch before relying on it. Returns every tool-call and MCP-config rule with its id, severity, and what it matches, so a verdict from check_tool_call or check_mcp_config can be traced back to a named rule. Read-only and side-effect free.',
     inputSchema: {
       type: 'object',
       properties: {
