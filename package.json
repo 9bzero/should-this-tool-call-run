@@ -1,6 +1,6 @@
 {
   "name": "should-this-tool-call-run",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Should this AI tool call run? Policy firewall for AI tool calls \u2014 offline check, static MCP config audit, live MCP stdio + HTTP/SSE proxy with a localhost approval UI, Claude Code hook. Destructive commands, secret access, SSRF, exfiltration, Arabic injection. Local-first, zero dependencies.",
   "author": "s",
   "license": "MIT",

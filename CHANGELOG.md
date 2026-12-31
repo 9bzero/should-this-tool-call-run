@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1
 
 - The three serve tools declare `idempotentHint: true` now. They are
   read-only checks, so a retry with the same input changes nothing.
