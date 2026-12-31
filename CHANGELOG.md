@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The three serve tools declare `idempotentHint: true` now. They are
+  read-only checks, so a retry with the same input changes nothing.
+  The M8ven listing flagged the missing hint.
+
 - The version is read from package.json now instead of being hardcoded
   in three places. 0.6.0 still called itself 0.5.0 in `serverInfo`, in
   the SARIF driver, and in the configs `init` generates (which pinned

@@ -19,6 +19,7 @@ test('tools/list exposes the three read-only checks', () => {
   assert.deepEqual(res.result.tools.map((t) => t.name), ['check_tool_call', 'check_mcp_config', 'list_rules']);
   for (const tool of SERVER_TOOLS) {
     assert.equal(tool.annotations.readOnlyHint, true);
+    assert.equal(tool.annotations.idempotentHint, true);
     assert.equal(tool.inputSchema.type, 'object');
   }
 });
